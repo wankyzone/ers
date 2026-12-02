@@ -19,6 +19,7 @@ import {
 } from "../lib/customer-auth-validation.ts";
 import {
   ensureCustomerProfile,
+  getCustomerProfile,
   isEmailVerified,
   isCustomerRole,
   requireCustomerUser,
@@ -30,10 +31,12 @@ import { NextRequest } from "next/server.js";
 function createProfileClient({ user, profile }) {
   let currentProfile = profile;
   const lookups = [];
+  const selections = [];
   const inserts = [];
   const updates = [];
   const query = {
-    select() {
+    select(columns) {
+      selections.push(columns);
       return this;
     },
     eq(field, value) {
@@ -45,7 +48,7 @@ function createProfileClient({ user, profile }) {
     },
     async insert(values) {
       inserts.push(values);
-      currentProfile = values;
+      currentProfile = { ...values, email: null };
       return { data: null, error: null };
     },
     update(values) {
@@ -59,6 +62,7 @@ function createProfileClient({ user, profile }) {
 
   return {
     lookups,
+    selections,
     inserts,
     updates,
     auth: {
@@ -209,13 +213,25 @@ test("profile provisioning uses the authenticated ID and never trusts metadata r
   const user = {
     id: "authenticated-user-id",
     email: "person@example.com",
+    email_confirmed_at: "2026-01-01T00:00:00Z",
     user_metadata: { full_name: "Person Example", role: "runner" },
   };
   const client = createProfileClient({ user, profile: null });
   const result = await ensureCustomerProfile(client, user);
 
+  assert.equal(isEmailVerified(user), true);
   assert.equal(result.id, user.id);
+  assert.deepEqual(result, {
+    id: user.id,
+    email: null,
+    full_name: "Person Example",
+    role: "client",
+  });
   assert.equal(client.lookups[0].value, user.id);
+  assert.deepEqual(client.selections, [
+    "id, email, full_name, role",
+    "id, email, full_name, role",
+  ]);
   assert.deepEqual(client.inserts, [
     {
       id: user.id,
@@ -223,6 +239,27 @@ test("profile provisioning uses the authenticated ID and never trusts metadata r
       role: "client",
     },
   ]);
+});
+
+test("existing customer profile retrieval selects and returns the complete customer shape", async () => {
+  const user = {
+    id: "existing-customer-id",
+    email: "person@example.com",
+    user_metadata: {},
+  };
+  const profile = {
+    id: user.id,
+    email: user.email,
+    full_name: "Person Example",
+    role: "client",
+  };
+  const client = createProfileClient({ user, profile });
+
+  const result = await getCustomerProfile(client, user);
+
+  assert.deepEqual(client.selections, ["id, email, full_name, role"]);
+  assert.deepEqual(result, profile);
+  assert.deepEqual(client.inserts, []);
 });
 
 test("customer profile updates are scoped to the authenticated user ID", async () => {
@@ -248,6 +285,7 @@ test("customer profile updates are scoped to the authenticated user ID", async (
 
   assert.equal(error, null);
   assert.equal(data.id, user.id);
+  assert.deepEqual(client.selections, ["id, email, full_name"]);
   assert.deepEqual(client.updates, [{ full_name: "New Name" }]);
   assert.equal(client.lookups.at(-1).value, user.id);
 });

@@ -19,6 +19,14 @@ const runnerPassword = 'E2E-Test-Password-123!';
 
 const errandPrice = 5000;
 const idempotencyKey = `e2e-create-${Date.now()}`;
+const errandPayload = {
+  title: 'E2E Marketplace Errand',
+  description: 'Created by Sprint 6 E2E test',
+  pickup_location: '12 Main Street',
+  delivery_location: '9 Oak Avenue',
+  additional_instructions: 'Call on arrival',
+  price: errandPrice,
+};
 
 let clientUser;
 let runnerUser;
@@ -124,6 +132,21 @@ test('E2E marketplace: client creates errand and runner accepts it', async () =>
 
   assert.ifError(runnerRecordError);
 
+  const { error: runnerKycError } = await adminSupabase
+    .from('kyc_profiles')
+    .insert({
+      user_id: runnerId,
+      full_name: 'E2E Test Runner',
+      phone: '+234 801 234 5678',
+      bvn: '12345678901',
+      bank_code: '058',
+      account_number: '0123456789',
+      account_name: 'E2E Test Runner',
+      status: 'approved',
+    });
+
+  assert.ifError(runnerKycError);
+
   /*
    * ============================================================
    * 3. SIGN IN THROUGH REAL SUPABASE AUTH
@@ -173,11 +196,7 @@ test('E2E marketplace: client creates errand and runner accepts it', async () =>
       'Content-Type': 'application/json',
       'Idempotency-Key': idempotencyKey,
     },
-    body: JSON.stringify({
-      title: 'E2E Marketplace Errand',
-      description: 'Created by Sprint 6 E2E test',
-      price: errandPrice,
-    }),
+    body: JSON.stringify(errandPayload),
   });
 
   assert.equal(createResponse.status, 200);
@@ -188,12 +207,38 @@ test('E2E marketplace: client creates errand and runner accepts it', async () =>
   assert.equal(errand.client_id, clientId);
   assert.equal(errand.title, 'E2E Marketplace Errand');
   assert.equal(errand.description, 'Created by Sprint 6 E2E test');
+  assert.equal(errand.pickup_location, errandPayload.pickup_location);
+  assert.equal(errand.delivery_location, errandPayload.delivery_location);
+  assert.equal(errand.additional_instructions, errandPayload.additional_instructions);
   assert.equal(Number(errand.price), errandPrice);
   assert.equal(Number(errand.payout_amount), 4000);
   assert.equal(errand.status, 'created');
   assert.equal(errand.escrow_status, 'locked');
 
   createdErrandId = errand.id;
+
+  const retryResponse = await fetch(`${baseUrl}/errands`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${clientAuth.accessToken}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify(errandPayload),
+  });
+  assert.equal(retryResponse.status, 200);
+  assert.equal((await retryResponse.json()).id, createdErrandId);
+
+  const mismatchedRetryResponse = await fetch(`${baseUrl}/errands`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${clientAuth.accessToken}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify({ ...errandPayload, delivery_location: '10 Pine Road' }),
+  });
+  assert.equal(mismatchedRetryResponse.status, 409);
 
   const { data: clientWalletAfterCreate, error: clientWalletAfterCreateError } =
     await adminSupabase
@@ -472,6 +517,11 @@ test.after(async () => {
   }
 
   if (runnerUser) {
+    await adminSupabase
+      .from('kyc_profiles')
+      .delete()
+      .eq('user_id', runnerUser.id);
+
     await adminSupabase
       .from('runners')
       .delete()

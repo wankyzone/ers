@@ -1,7 +1,9 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
+  useCallback,
   type ReactNode,
 } from "react";
 
@@ -14,7 +16,11 @@ import type {
 import { AuthContext } from "../context/AuthContext";
 
 import { supabase } from "@ers/auth";
-import { setApiAuthToken } from "../services/api";
+import {
+  getRunnerApplicationStatus,
+  setApiAuthToken,
+  type RunnerApplicationStatus,
+} from "../services/api";
 
 interface Props {
   children: ReactNode;
@@ -34,6 +40,14 @@ const [accessToken, setAccessToken] =
 
 const [loading, setLoading] =
     useState(true);
+
+const [runnerApplicationStatus, setRunnerApplicationStatus] =
+    useState<RunnerApplicationStatus | null>(null);
+
+const [runnerApplicationStatusLoading, setRunnerApplicationStatusLoading] =
+    useState(false);
+
+const statusRequestId = useRef(0);
 
 useEffect(() => {
 
@@ -85,6 +99,47 @@ useEffect(() => {
 
 }, []);
 
+const refreshRunnerApplicationStatus = useCallback(async () => {
+    if (!accessToken) {
+        setRunnerApplicationStatus(null);
+        setRunnerApplicationStatusLoading(false);
+        return null;
+    }
+
+    const requestId = ++statusRequestId.current;
+    setRunnerApplicationStatusLoading(true);
+
+    try {
+        const status = await getRunnerApplicationStatus();
+        if (requestId === statusRequestId.current) {
+            setRunnerApplicationStatus(status);
+        }
+        return status;
+    } catch (error) {
+        if (requestId === statusRequestId.current) {
+            setRunnerApplicationStatus(null);
+        }
+        throw error;
+    } finally {
+        if (requestId === statusRequestId.current) {
+            setRunnerApplicationStatusLoading(false);
+        }
+    }
+}, [accessToken]);
+
+useEffect(() => {
+    if (!accessToken) {
+        statusRequestId.current += 1;
+        setRunnerApplicationStatus(null);
+        setRunnerApplicationStatusLoading(false);
+        return;
+    }
+
+    void refreshRunnerApplicationStatus().catch((error: unknown) => {
+        console.error("Unable to load runner application status:", error);
+    });
+}, [accessToken, refreshRunnerApplicationStatus]);
+
 async function signIn(
     email: string,
     password: string
@@ -109,6 +164,8 @@ async function signUp(
 
     password: string,
 
+    requestedRole: "client" | "runner" = "client",
+
 ) {
 
     const { error } =
@@ -117,6 +174,12 @@ async function signUp(
             email,
 
             password,
+
+            options: {
+                data: {
+                    requested_role: requestedRole,
+                },
+            },
 
         });
 
@@ -143,6 +206,12 @@ const value = useMemo(() => ({
 
     loading,
 
+    runnerApplicationStatus,
+
+    runnerApplicationStatusLoading,
+
+    refreshRunnerApplicationStatus,
+
     signIn,
 
     signUp,
@@ -158,6 +227,12 @@ const value = useMemo(() => ({
     accessToken,
 
     loading,
+
+    runnerApplicationStatus,
+
+    runnerApplicationStatusLoading,
+
+    refreshRunnerApplicationStatus,
 
 ]);
 

@@ -24,26 +24,31 @@ const USERS = {
     id: 'client-user-id',
     email: 'client@example.com',
     role: 'client',
+    capabilities: { customer: true, runner: false },
   },
   runner: {
     id: 'runner-user-id',
     email: 'runner@example.com',
     role: 'runner',
+    capabilities: { customer: true, runner: true },
   },
   other: {
     id: 'other-user-id',
     email: 'other@example.com',
     role: 'runner',
+    capabilities: { customer: true, runner: false },
   },
   clientB: {
     id: 'client-b-user-id',
     email: 'client-b@example.com',
     role: 'client',
+    capabilities: { customer: true, runner: false },
   },
   runnerB: {
     id: 'runner-b-user-id',
     email: 'runner-b@example.com',
     role: 'runner',
+    capabilities: { customer: true, runner: true },
   },
 };
 
@@ -355,7 +360,7 @@ test('unauthorized user cannot publish location for an errand', async () => {
 
   assert.deepEqual(publishResult, {
     success: false,
-    error: 'Only the assigned runner can publish location.',
+    error: 'Approved runner access is required to publish location.',
   });
 
   await new Promise((resolve) => setTimeout(resolve, 250));

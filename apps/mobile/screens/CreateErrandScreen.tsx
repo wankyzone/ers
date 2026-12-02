@@ -52,8 +52,10 @@ export default function CreateErrandScreen() {
   const [description, setDescription] = useState('');
   const [pickup, setPickup] = useState('');
   const [delivery, setDelivery] = useState('');
+  const [instructions, setInstructions] = useState('');
   const [budget, setBudget] = useState('');
   const [loading, setLoading] = useState(false);
+  const pendingRequest = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const [mapTarget, setMapTarget] = useState<MapTarget>(null);
   const [pin, setPin] = useState<LatLng | null>(null);
@@ -62,8 +64,10 @@ export default function CreateErrandScreen() {
 
   const isValid =
     title.trim().length > 0 &&
+    description.trim().length > 0 &&
     pickup.trim().length > 0 &&
     delivery.trim().length > 0 &&
+    Number.isSafeInteger(parsedBudget) &&
     parsedBudget > 0;
 
   // ─── MAP HANDLERS ─────────────────
@@ -111,14 +115,34 @@ export default function CreateErrandScreen() {
     try {
       setLoading(true);
 
-      await createErrand({
+      const payload = {
         title: title.trim(),
         description: description.trim(),
         pickup_location: pickup.trim(),
         delivery_location: delivery.trim(),
+        additional_instructions: instructions.trim() || null,
         price: parsedBudget,
-      });
+      };
+      const fingerprint = JSON.stringify(payload);
+      let attempt = pendingRequest.current;
+      if (!attempt || attempt.fingerprint !== fingerprint) {
+        const bytes = new Uint8Array(16);
+        globalThis.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join('');
+        attempt = {
+          fingerprint,
+          key: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`,
+        };
+        pendingRequest.current = attempt;
+      }
 
+      await createErrand(payload, attempt.key);
+
+      pendingRequest.current = null;
       navigation.goBack();
     } catch (err) {
       Alert.alert('Error', (err as ApiError).message);
@@ -232,6 +256,19 @@ export default function CreateErrandScreen() {
                 placeholder="Description"
                 value={description}
                 onChangeText={setDescription}
+                style={{
+                  borderWidth: 1,
+                  marginTop: 12,
+                  padding: 10,
+                  borderRadius: 8,
+                }}
+              />
+
+              <TextInput
+                placeholder="Additional instructions (optional)"
+                value={instructions}
+                onChangeText={setInstructions}
+                multiline
                 style={{
                   borderWidth: 1,
                   marginTop: 12,

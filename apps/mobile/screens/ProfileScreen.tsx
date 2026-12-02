@@ -10,6 +10,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { CompositeNavigationProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import { useAuth } from '../src/context/AuthContext';
 import { DEBUG_API } from '../src/config/api';
@@ -20,6 +24,14 @@ import {
   type Errand,
   type Transaction,
 } from '../src/services/api';
+import { getRunnerApplicationPresentation } from '../src/navigation/runnerApplicationState';
+import type { AppStackParamList } from '../src/navigation/AppStack';
+import type { RootTabParamList } from '../src/navigation/BottomTabs';
+
+type ProfileNavigationProp = CompositeNavigationProp<
+  BottomTabNavigationProp<RootTabParamList, 'Profile'>,
+  NativeStackNavigationProp<AppStackParamList>
+>;
 
 // ─── Tokens ─────────────────────────
 
@@ -54,11 +66,19 @@ function computeStats(errands: Errand[] = [], tx: Transaction[] = []) {
 
 // ─── Screen ───────────────────────
 
-export default function ProfileScreen({ setTab }: any) {
-  const { user } = useAuth();
+export default function ProfileScreen() {
+  const navigation = useNavigation<ProfileNavigationProp>();
+  const {
+    user,
+    signOut,
+    runnerApplicationStatus,
+    runnerApplicationStatusLoading,
+    refreshRunnerApplicationStatus,
+  } = useAuth();
   const debugText = useApiDebugText();
 
   const isMounted = useRef(true);
+  const [applicationStatusError, setApplicationStatusError] = useState(false);
 
   const [stats, setStats] = useState({
     total: 0,
@@ -116,7 +136,22 @@ export default function ProfileScreen({ setTab }: any) {
     load();
   }, [load]);
 
-  // ─── LOGOUT FIX (AuthContext mismatch safe fallback) ─────────
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void refreshRunnerApplicationStatus()
+        .then(() => {
+          if (active) setApplicationStatusError(false);
+        })
+        .catch((error: unknown) => {
+          console.error('Failed to refresh runner application status:', error);
+          if (active) setApplicationStatusError(true);
+        });
+      return () => {
+        active = false;
+      };
+    }, [refreshRunnerApplicationStatus])
+  );
 
   const handleLogout = () => {
     Alert.alert('Log out', 'Are you sure?', [
@@ -126,20 +161,19 @@ export default function ProfileScreen({ setTab }: any) {
         style: 'destructive',
         onPress: async () => {
           try {
-            // FIX #2: logout may not exist → fallback safe exit
-            if (typeof (user as any)?.logout === 'function') {
-              await (user as any).logout();
-            } else {
-              // fallback: clear session via navigation layer
-              setTab('login');
-            }
-          } catch {
-            Alert.alert('Error', 'Logout failed');
+            await signOut();
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Logout failed';
+            Alert.alert('Error', message);
           }
         },
       },
     ]);
   };
+
+  const applicationPresentation = runnerApplicationStatus
+    ? getRunnerApplicationPresentation(runnerApplicationStatus)
+    : null;
 
   // ─── UI ─────────────────────────
 
@@ -172,7 +206,11 @@ export default function ProfileScreen({ setTab }: any) {
           <Text style={s.userId}>
             ****{user?.id?.slice(-8) ?? '------'}
           </Text>
-          <Text style={s.role}>{user?.role ?? 'unknown'}</Text>
+          <Text style={s.role}>
+            {runnerApplicationStatus?.capabilities.runner
+              ? 'Customer and Runner'
+              : 'Customer account'}
+          </Text>
         </View>
 
         {/* BALANCE */}
@@ -194,15 +232,49 @@ export default function ProfileScreen({ setTab }: any) {
 
         {/* QUICK ACTIONS */}
         <Section title="Quick Actions">
-          <Menu label="Transactions" onPress={() => setTab('transactions')} />
-          <Menu label="My Errands" onPress={() => setTab('client')} />
-          <Menu label="Wallet" onPress={() => setTab('wallet')} />
+          <Menu label="Transactions" onPress={() => navigation.navigate('Transactions')} />
+          <Menu label="My Errands" onPress={() => navigation.navigate('Client')} />
+          <Menu label="Wallet" onPress={() => navigation.navigate('Wallet')} />
         </Section>
 
         {/* SETTINGS */}
         <Section title="Settings">
-          <Menu label="KYC Verification" onPress={() => setTab('kyc')} />
-          <Menu label="Bank Accounts" onPress={() => setTab('select-bank')} />
+          {runnerApplicationStatusLoading ? (
+            <View style={s.applicationStatus}>
+              <ActivityIndicator color={C.green} />
+              <Text style={s.applicationMessage}>Checking application status...</Text>
+            </View>
+          ) : applicationStatusError || !runnerApplicationStatus ? (
+            <View style={s.applicationStatus}>
+              <Text style={s.applicationMessage}>
+                Runner application status is temporarily unavailable.
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  void refreshRunnerApplicationStatus()
+                    .then(() => setApplicationStatusError(false))
+                    .catch((error: unknown) => {
+                      console.error('Failed to refresh runner application status:', error);
+                      setApplicationStatusError(true);
+                    });
+                }}
+              >
+                <Text style={s.retryText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={s.applicationStatus}>
+              <Text style={s.applicationTitle}>{applicationPresentation?.title}</Text>
+              <Text style={s.applicationMessage}>{applicationPresentation?.message}</Text>
+              {applicationPresentation?.actionLabel && (
+                <Menu
+                  label={applicationPresentation.actionLabel}
+                  onPress={() => navigation.navigate('Kyc', {})}
+                />
+              )}
+            </View>
+          )}
+          <Menu label="Bank Accounts" onPress={() => navigation.navigate('SavedBanks')} />
         </Section>
 
         {/* LOGOUT */}
@@ -307,6 +379,15 @@ const s = StyleSheet.create({
 
   section: { marginBottom: 20 },
   sectionTitle: { color: C.sub, marginBottom: 8 },
+  applicationStatus: {
+    backgroundColor: C.card,
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 10,
+  },
+  applicationTitle: { color: C.text, fontWeight: '700', marginBottom: 6 },
+  applicationMessage: { color: C.sub, marginBottom: 8 },
+  retryText: { color: C.green, fontWeight: '600' },
 
   menu: {
     backgroundColor: C.card,

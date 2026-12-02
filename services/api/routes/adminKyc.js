@@ -14,8 +14,6 @@ import {
   getRunnerDocuments,
 } from "../services/storageService.js";
 
-console.log("✅ adminKyc.js loaded");
-
 const router = express.Router();
 
 /**
@@ -74,8 +72,6 @@ router.post(
   authenticate,
   authorizeAdmin(),
   async (req, res) => {
-  console.log("Approve endpoint hit:", req.params.id);
-
   try {
     const result = await approveKyc(req.params.id);
 
@@ -83,7 +79,7 @@ router.post(
   } catch (error) {
     console.error(error);
 
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       message: error.message,
     });
@@ -109,6 +105,9 @@ router.post(
     }
 
     const result = await rejectKyc(req.params.id, reason);
+    if (!result.success) {
+      return res.status(400).json(result);
+    }
 
     res.status(200).json(result);
   } catch (error) {

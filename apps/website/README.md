@@ -40,6 +40,15 @@ non-production project. The customer identity migration under
 reconcile and approve it through the central database migration process before
 enabling customer authentication.
 
+Customer errand creation requires the server-only `ERS_API_BASE_URL`, set to
+the Express API origin. The website authenticates the customer server-side and
+forwards the verified Supabase access token to `POST /api/errands`; the token is
+never sent to browser code. The API validates the request and price before the
+existing atomic wallet/escrow operation. The root migration
+`supabase/migrations/20261129120500_extend_atomic_errand_creation_fields.sql`
+must be reviewed and applied through the central database migration process
+before creating errands; it has not been executed.
+
 `RESEND_API_KEY` is referenced by retained waitlist email code; the public
 waitlist signup route is disabled, so that email delivery is not part of the
 current website behavior.
@@ -71,11 +80,10 @@ central active migration stream and must not be run from this app.
 
 The public waitlist page is disabled and the public submission endpoint returns `410 Gone`.
 The waitlist administration, referral, email, and database migration artifacts remain for
-controlled review. Customer signup, sign-in, email verification, password recovery, and a
-protected profile dashboard are implemented, subject to the required Supabase configuration
-and approved customer identity migration. Runner application web journeys are not implemented
-here. The errand creation API is a non-operational placeholder and returns `501 Not Implemented`;
-it does not create errands or call external services.
+controlled review. Customer signup, sign-in, email verification, password recovery, a protected
+profile dashboard, and a freeform errand creation form are implemented, subject to the required
+Supabase configuration, approved database migrations, and `ERS_API_BASE_URL`. Runner application
+web journeys are not implemented here.
 
 Preview environments must use an isolated non-production Supabase project. Never configure
 Preview to write to Production Supabase.

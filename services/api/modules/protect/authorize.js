@@ -38,14 +38,23 @@ export function authorize(...allowedRoles) {
       });
     }
 
-    if (!req.user.role) {
-      return res.status(403).json({
-        success: false,
-        message: "User role is unavailable.",
-      });
-    }
+    const isAllowed = [...resolvedAllowedRoles].some((role) => {
+      if (role === "admin" || role === "super_admin") {
+        return req.user.role === role;
+      }
 
-    if (!resolvedAllowedRoles.has(req.user.role)) {
+      if (role === "client") {
+        return req.user.capabilities?.customer === true;
+      }
+
+      if (role === "runner") {
+        return req.user.capabilities?.runner === true;
+      }
+
+      return req.user.role === role;
+    });
+
+    if (!isAllowed) {
       return res.status(403).json({
         success: false,
         message: "You are not authorized to perform this action.",

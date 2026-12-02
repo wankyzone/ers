@@ -1,5 +1,6 @@
 import { requireCustomerUser } from "../../lib/customer-profile";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
+import ErrandForm from "./errand-form";
 import ProfileForm from "./profile-form";
 
 export default async function CustomerDashboardPage() {
@@ -15,14 +16,16 @@ export default async function CustomerDashboardPage() {
         Welcome{profile?.full_name ? `, ${profile.full_name}` : ""}
       </h1>
       <p className="mt-4 max-w-2xl text-white/60">
-        Your ERS customer profile is ready. Errand ordering is not available on
-        this website yet.
+        Create a freeform errand by describing the task and its pickup and delivery locations.
       </p>
-      <section className="mt-10 rounded-3xl border border-white/10 bg-[#111a15] p-6 sm:p-8">
-        <h2 className="text-xl font-bold">Profile</h2>
-        <p className="mt-2 text-sm text-white/55">{user?.email}</p>
-        <ProfileForm initialName={profile?.full_name ?? ""} />
-      </section>
+      <div className="mt-10 space-y-8">
+        <ErrandForm />
+        <section className="rounded-3xl border border-white/10 bg-[#111a15] p-6 sm:p-8">
+          <h2 className="text-xl font-bold">Profile</h2>
+          <p className="mt-2 text-sm text-white/55">{user?.email}</p>
+          <ProfileForm initialName={profile?.full_name ?? ""} />
+        </section>
+      </div>
     </main>
   );
 }

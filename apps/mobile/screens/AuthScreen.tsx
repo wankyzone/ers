@@ -127,14 +127,6 @@ export default function AuthScreen() {
     return null;
   };
 
-  const createProfile = async (userId: string) => {
-    const { error } = await supabase.from('profiles').upsert(
-      { id: userId, role, created_at: new Date().toISOString() },
-      { onConflict: 'id' }
-    );
-    if (error) console.warn('[AuthScreen] createProfile error:', error.message);
-  };
-
   const handleAuth = async () => {
     const validationError = validate();
     if (validationError) {
@@ -157,19 +149,23 @@ export default function AuthScreen() {
         const { data, error } = await supabase.auth.signUp({
           email: normalizedEmail,
           password,
-          options: { data: { role } },
+          options: { data: { requested_role: role } },
         });
         if (error) throw error;
-
-        if (data.user) await createProfile(data.user.id);
 
         if (!data.session) {
           Alert.alert(
             'Confirm your email',
-            `We sent a confirmation link to ${normalizedEmail}. Please verify before logging in.`
+            `We sent a confirmation link to ${normalizedEmail}. Please verify before logging in. Runner applicants can submit KYC from Profile after signing in.`
           );
           setMode('login');
           return;
+        }
+        if (role === 'runner') {
+          Alert.alert(
+            'Runner application',
+            'Your account remains a customer account until approval. Submit your runner KYC application from Profile.'
+          );
         }
       }
     } catch (err: unknown) {

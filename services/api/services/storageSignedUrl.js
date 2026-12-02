@@ -4,7 +4,6 @@ const BUCKET = "runner-verification";
 
 export async function generateSignedUrl(path) {
   console.info("[storageSignedUrl] generateSignedUrl:start", {
-    path,
     operation: "signed url generation",
   });
 
@@ -14,7 +13,6 @@ export async function generateSignedUrl(path) {
 
   if (error) {
     console.error("[storageSignedUrl] generateSignedUrl:failed", {
-      path,
       operation: "signed url generation",
     });
 
@@ -22,7 +20,6 @@ export async function generateSignedUrl(path) {
   }
 
   console.info("[storageSignedUrl] generateSignedUrl:success", {
-    path,
     operation: "signed url generation",
     error,
   });

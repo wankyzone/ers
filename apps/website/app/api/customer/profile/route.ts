@@ -5,20 +5,8 @@ import {
   requireCustomerUser,
   updateCustomerProfileName,
 } from "../../../../lib/customer-profile";
+import { isTrustedSameOriginRequest } from "../../../../lib/request-origin";
 import { createSupabaseServerClient } from "../../../../lib/supabase/server";
-
-function isSameOrigin(request: Request) {
-  const origin = request.headers.get("origin");
-  const host =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (!origin || !host) return false;
-
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
 
 export async function GET() {
   const supabase = await createSupabaseServerClient(true);
@@ -37,7 +25,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOrigin(request)) {
+  if (!isTrustedSameOriginRequest(request)) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 
@@ -65,7 +53,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  if (!isSameOrigin(request)) {
+  if (!isTrustedSameOriginRequest(request)) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
   }
 

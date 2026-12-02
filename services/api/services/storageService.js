@@ -47,15 +47,11 @@ export async function uploadRunnerDocuments(userId, files) {
     );
   }
 
-  const updated = await updateDocumentPaths(
-    kyc.id,
-    paths
-  );
+  await updateDocumentPaths(kyc.id, paths);
 
   return {
     success: true,
     message: "Documents uploaded successfully.",
-    kyc: updated,
   };
 }
 

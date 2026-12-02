@@ -4,6 +4,7 @@ import axios from 'axios';
 import crypto from 'crypto';
 import { authenticate, authorize } from '../modules/protect/index.js';
 import { getRunnerErrandVisibilityFilter } from '../utils/errandVisibility.js';
+import { parseErrandCreationInput } from '../utils/errandCreation.js';
 
 const router = express.Router();
 
@@ -11,18 +12,10 @@ const router = express.Router();
 router.post('/', authenticate, authorize('client'), async (req, res) => {
   try {
     const clientId = req.user.id;
-    const { title, description, price } = req.body;
+    const parsedInput = parseErrandCreationInput(req.body);
 
-    /* ===== VALIDATION ===== */
-
-    if (!title || price === undefined || price === null) {
-      return res.status(400).json({ error: 'Invalid input' });
-    }
-
-    const amount = Number(price);
-
-    if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(amount)) {
-      return res.status(400).json({ error: 'Invalid input' });
+    if (!parsedInput.ok) {
+      return res.status(400).json({ error: parsedInput.error });
     }
 
     /* ===== IDEMPOTENCY ===== */
@@ -41,10 +34,13 @@ router.post('/', authenticate, authorize('client'), async (req, res) => {
       'create_errand_atomic',
       {
         p_client_id: clientId,
-        p_title: title,
-        p_description: description ?? null,
-        p_price: amount,
-        p_idempotency_key: idempotencyKey.trim()
+        p_title: parsedInput.data.title,
+        p_description: parsedInput.data.description,
+        p_pickup_location: parsedInput.data.pickup_location,
+        p_delivery_location: parsedInput.data.delivery_location,
+        p_additional_instructions: parsedInput.data.additional_instructions,
+        p_price: parsedInput.data.price,
+        p_idempotency_key: idempotencyKey.trim(),
       }
     );
 
@@ -63,8 +59,10 @@ router.post('/', authenticate, authorize('client'), async (req, res) => {
         });
       }
 
-      if (error.message?.includes('required') ||
-          error.message?.includes('Invalid price')) {
+      if (
+        error.message?.includes('required') ||
+        error.message?.includes('Invalid price')
+      ) {
         return res.status(400).json({
           error: error.message
         });
@@ -267,8 +265,8 @@ router.post('/:id/confirm', authenticate, authorize('client'), async (req, res) 
 
 
 /* ================= WITHDRAW ================= */
-router.post('/paystack/withdraw', async (req, res) => {
-  const user_id = req.headers['x-runner-id'];
+router.post('/paystack/withdraw', authenticate, authorize('runner'), async (req, res) => {
+  const user_id = req.user.id;
   const { amount, recipient_code } = req.body;
 
   const { data: wallet } = await supabase
@@ -322,20 +320,25 @@ router.post('/paystack/withdraw', async (req, res) => {
 router.get('/', authenticate, async (req, res) => {
   try {
     const user_id = req.user.id;
-    const role = req.user.role;
+    const view = req.query.view ?? 'customer';
 
-    if (!role) {
-      return res.status(403).json({ error: 'User role is unavailable' });
+    if (view !== 'customer' && view !== 'runner') {
+      return res.status(400).json({ error: 'Unsupported errand view' });
     }
 
     let query = supabase.from('errands').select('*');
 
-    if (role === 'client') {
-      // Client sees ONLY their errands
+    if (view === 'customer') {
+      if (req.user.capabilities?.customer !== true) {
+        return res.status(403).json({ error: 'Customer access is required' });
+      }
       query = query.eq('client_id', user_id);
     }
 
-    if (role === 'runner') {
+    if (view === 'runner') {
+      if (req.user.capabilities?.runner !== true) {
+        return res.status(403).json({ error: 'Approved runner access is required' });
+      }
       // Runner marketplace visibility:
       // - unassigned errands in the 'created' state
       // - their own active errands in the 'accepted' state

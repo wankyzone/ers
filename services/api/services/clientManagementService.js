@@ -104,7 +104,7 @@ export async function getAdminClientList({
   const { data: profiles, error } = await supabase
     .from('profiles')
     .select('id, email, role, verified, created_at')
-    .eq('role', 'client')
+    .in('role', ['client', 'runner'])
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -168,7 +168,7 @@ export async function getAdminClientById(clientId) {
     .from('profiles')
     .select('id, email, role, verified, created_at')
     .eq('id', clientId)
-    .eq('role', 'client')
+    .in('role', ['client', 'runner'])
     .maybeSingle();
 
   if (profileError) {
@@ -205,7 +205,7 @@ export async function getAdminClientActivity(
     .from('profiles')
     .select('id')
     .eq('id', clientId)
-    .eq('role', 'client')
+    .in('role', ['client', 'runner'])
     .maybeSingle();
 
   if (clientError) {

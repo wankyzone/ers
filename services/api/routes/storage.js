@@ -1,8 +1,7 @@
 import express from "express";
 import multer from "multer";
-import { uploadRunnerDocuments } from "../services/storageService.js";
+import { validateKycDocumentFiles } from "../services/kycDocumentValidation.js";
 
-const router = express.Router();
 const allowedMimeTypes = [
   "image/jpeg",
   "image/png",
@@ -45,46 +44,65 @@ const uploadFields = upload.fields([
   },
 ]);
 
-router.post(
-  "/upload",
-  (req, res, next) => {
-    uploadFields(req, res, (err) => {
-      if (err) {
-        return res.status(400).json({
-          success: false,
-          message: err.message,
-        });
-      }
+const loadAuthenticate = async (req, res, next) => {
+  const { authenticate } = await import("../modules/protect/index.js");
+  return authenticate(req, res, next);
+};
 
-      next();
-    });
-  },
-  async (req, res) => {
-    try {
-      const userId = req.headers["x-user-id"];
+const loadApplicantAuthorization = (...roles) => async (req, res, next) => {
+  const { authorize } = await import("../modules/protect/index.js");
+  return authorize(...roles)(req, res, next);
+};
 
-      if (!userId) {
-        return res.status(400).json({
-          success: false,
-          message: "Missing x-user-id header.",
-        });
-      }
+const loadDocumentUploader = async (...args) => {
+  const { uploadRunnerDocuments } = await import("../services/storageService.js");
+  return uploadRunnerDocuments(...args);
+};
 
-      const result = await uploadRunnerDocuments(
-        userId,
-        req.files
-      );
+export function createStorageRouter({
+  authenticateMiddleware = loadAuthenticate,
+  authorizeMiddleware = loadApplicantAuthorization,
+  uploadDocuments = loadDocumentUploader,
+} = {}) {
+  const router = express.Router();
 
-      res.status(result.success ? 200 : 400).json(result);
-    } catch (error) {
-      console.error(error);
+  router.post(
+    "/upload",
+    authenticateMiddleware,
+    authorizeMiddleware("client", "runner"),
+    (req, res, next) => {
+      uploadFields(req, res, (err) => {
+        if (err) {
+          return res.status(400).json({
+            success: false,
+            message: err.message,
+          });
+        }
 
-      res.status(500).json({
-        success: false,
-        message: error.message,
+        next();
       });
-    }
-  }
-);
+    },
+    async (req, res) => {
+      try {
+        const validation = validateKycDocumentFiles(req.files);
+        if (!validation.success) {
+          return res.status(400).json(validation);
+        }
 
-export default router;
+        const result = await uploadDocuments(req.user.id, req.files);
+        return res.status(result.success ? 200 : 400).json(result);
+      } catch (error) {
+        console.error("KYC document upload failed:", error);
+
+        return res.status(500).json({
+          success: false,
+          message: "Unable to upload KYC documents.",
+        });
+      }
+    }
+  );
+
+  return router;
+}
+
+export default createStorageRouter();

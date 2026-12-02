@@ -6,6 +6,8 @@ import {
   SafeAreaView,
   ScrollView,
   StyleSheet,
+  Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { emailSchema, passwordSchema } from '@ers/auth';
@@ -32,6 +34,7 @@ export default function RegisterScreen({ navigation, route }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [requestedRole, setRequestedRole] = useState<'client' | 'runner'>('client');
   const [errors, setErrors] = useState<RegisterErrors>({});
   const [loading, setLoading] = useState(false);
   const method = route.params?.method ?? 'email';
@@ -64,7 +67,7 @@ export default function RegisterScreen({ navigation, route }: Props) {
 
     setLoading(true);
     try {
-      await signUp(normalizedEmail, password);
+      await signUp(normalizedEmail, password, requestedRole);
       navigation.navigate('VerifyOTP', { email: normalizedEmail });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to create account.';
@@ -95,6 +98,52 @@ export default function RegisterScreen({ navigation, route }: Props) {
           />
 
           <View style={styles.form}>
+            <View style={styles.roleSection}>
+              <Text style={styles.roleLabel}>How will you use ERS?</Text>
+              <View style={styles.roleOptions}>
+                <TouchableOpacity
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: requestedRole === 'client' }}
+                  style={[
+                    styles.roleOption,
+                    requestedRole === 'client' && styles.roleOptionSelected,
+                  ]}
+                  onPress={() => setRequestedRole('client')}
+                  disabled={loading}
+                >
+                  <Text
+                    style={[
+                      styles.roleOptionText,
+                      requestedRole === 'client' && styles.roleOptionTextSelected,
+                    ]}
+                  >
+                    Customer
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: requestedRole === 'runner' }}
+                  style={[
+                    styles.roleOption,
+                    requestedRole === 'runner' && styles.roleOptionSelected,
+                  ]}
+                  onPress={() => setRequestedRole('runner')}
+                  disabled={loading}
+                >
+                  <Text
+                    style={[
+                      styles.roleOptionText,
+                      requestedRole === 'runner' && styles.roleOptionTextSelected,
+                    ]}
+                  >
+                    Runner applicant
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.roleNote}>
+                Runner access is granted only after KYC review and admin approval.
+              </Text>
+            </View>
             <AuthInput
               label="Email address"
               value={email}
@@ -164,5 +213,41 @@ const styles = StyleSheet.create({
   },
   form: {
     gap: 18,
+  },
+  roleSection: {
+    gap: 10,
+  },
+  roleLabel: {
+    color: '#334155',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  roleOptions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  roleOption: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  roleOptionSelected: {
+    borderColor: '#16a34a',
+    backgroundColor: '#f0fdf4',
+  },
+  roleOptionText: {
+    color: '#475569',
+    fontWeight: '600',
+  },
+  roleOptionTextSelected: {
+    color: '#15803d',
+  },
+  roleNote: {
+    color: '#64748b',
+    fontSize: 12,
+    lineHeight: 18,
   },
 });

@@ -67,6 +67,7 @@ export async function authenticate(req, res, next) {
       pinSet: accountResult.user.pin_set,
       riskScore: accountResult.user.risk_score,
       verified: accountResult.user.verified,
+      capabilities: accountResult.user.capabilities,
     };
 
     return next();

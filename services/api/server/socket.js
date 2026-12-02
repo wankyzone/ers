@@ -95,7 +95,8 @@ export function initSocket(
 
           const isClient = errand.client_id === socket.user.id;
           const isAssignedRunner =
-            errand.assigned_runner_id === socket.user.id;
+            errand.assigned_runner_id === socket.user.id &&
+            socket.user.capabilities?.runner === true;
 
           if (!isClient && !isAssignedRunner) {
             return respond({
@@ -148,6 +149,13 @@ export function initSocket(
       }
 
       try {
+        if (socket.user.capabilities?.runner !== true) {
+          return respond({
+            success: false,
+            error: 'Approved runner access is required to publish location.',
+          });
+        }
+
         if (typeof getErrand !== 'function') {
           return respond({
             success: false,

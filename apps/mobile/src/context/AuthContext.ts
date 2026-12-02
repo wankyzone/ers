@@ -3,18 +3,23 @@ import {
   useContext,
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import type { RunnerApplicationStatus } from "../services/api";
 
 export interface AuthContextType {
   user: User | null;
   session: Session | null;
   accessToken: string | null;
   loading: boolean;
+  runnerApplicationStatus: RunnerApplicationStatus | null;
+  runnerApplicationStatusLoading: boolean;
+  refreshRunnerApplicationStatus: () => Promise<RunnerApplicationStatus | null>;
 
   signIn: (email: string, password: string) => Promise<void>;
 
   signUp: (
     email: string,
-    password: string
+    password: string,
+    requestedRole?: "client" | "runner"
   ) => Promise<void>;
 
   signOut: () => Promise<void>;

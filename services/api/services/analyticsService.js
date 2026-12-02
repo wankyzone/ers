@@ -144,7 +144,7 @@ async function getErrandTrend(startDate) {
 async function getUserGrowth(startDate) {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, role, created_at')
+    .select('id, role, verified, created_at')
     .gte('created_at', startDate)
     .order('created_at', { ascending: true });
 
@@ -152,9 +152,44 @@ async function getUserGrowth(startDate) {
     throw new Error(`Failed to fetch user growth: ${error.message}`);
   }
 
+  const profiles = data ?? [];
+  const userIds = profiles.map((profile) => profile.id).filter(Boolean);
+  let provisionedRunnerIds = new Set();
+  let approvedRunnerIds = new Set();
+
+  if (userIds.length > 0) {
+    const [
+      { data: runnerRecords, error: runnerError },
+      { data: approvedApplications, error: applicationError },
+    ] = await Promise.all([
+      supabase
+        .from('runners')
+        .select('id')
+        .in('id', userIds),
+      supabase
+        .from('kyc_profiles')
+        .select('user_id')
+        .eq('status', 'approved')
+        .in('user_id', userIds),
+    ]);
+
+    if (runnerError) {
+      throw new Error(`Failed to fetch runner records for analytics: ${runnerError.message}`);
+    }
+
+    if (applicationError) {
+      throw new Error(`Failed to fetch approved runner applications for analytics: ${applicationError.message}`);
+    }
+
+    provisionedRunnerIds = new Set((runnerRecords ?? []).map((runner) => runner.id));
+    approvedRunnerIds = new Set(
+      (approvedApplications ?? []).map((application) => application.user_id)
+    );
+  }
+
   const buckets = new Map();
 
-  for (const profile of data ?? []) {
+  for (const profile of profiles) {
     if (!profile.created_at) continue;
 
     const date = new Date(profile.created_at).toISOString().slice(0, 10);
@@ -172,11 +207,15 @@ async function getUserGrowth(startDate) {
 
     bucket.users += 1;
 
-    if (profile.role === 'client') {
+    if (profile.role === 'client' || profile.role === 'runner') {
       bucket.clients += 1;
     }
 
-    if (profile.role === 'runner') {
+    if (
+      profile.verified === true &&
+      provisionedRunnerIds.has(profile.id) &&
+      approvedRunnerIds.has(profile.id)
+    ) {
       bucket.runners += 1;
     }
   }

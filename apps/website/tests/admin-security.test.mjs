@@ -8,7 +8,6 @@ import { GET as getAdminWaitlist } from "../app/api/admin-waitlist/route.ts";
 import { GET as getWaitlistExport } from "../app/api/admin-waitlist/export/route.ts";
 import { GET as getWaitlistPage } from "../app/waitlist/route.ts";
 import { POST as disabledWaitlist } from "../app/api/waitlist/route.ts";
-import { POST as createErrand } from "../app/api/errands/route.ts";
 import { requireWaitlistAdminPageAccess } from "../lib/waitlist-admin-page-access.ts";
 import { submitWaitlist } from "../lib/waitlist-submission.ts";
 
@@ -204,30 +203,6 @@ test("explicit enable keeps the legacy admin page access path available", async 
   await withWaitlistAdminFlag("true", async () => {
     assert.doesNotThrow(() => requireWaitlistAdminPageAccess());
   });
-});
-
-test("the errand mock returns 501 without logging or calling external services", async (t) => {
-  const calls = mockSupabaseFetch(t, () => {
-    assert.fail("the placeholder errand endpoint must not call external services");
-  });
-  const log = t.mock.method(console, "log");
-  const personalData = "private-customer-details";
-
-  const response = await createErrand(
-    new Request("https://ers.example/api/errands", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ task: personalData }),
-    }),
-  );
-
-  assert.equal(response.status, 501);
-  assert.equal(response.headers.get("cache-control"), "no-store");
-  const body = await response.text();
-  assert.match(body, /Errand creation is not available through this endpoint yet\./);
-  assert.doesNotMatch(body, new RegExp(personalData));
-  assert.equal(log.mock.callCount(), 0);
-  assert.equal(calls.length, 0);
 });
 
 test("sessions reject missing, malformed, tampered, and expired values", async () => {
