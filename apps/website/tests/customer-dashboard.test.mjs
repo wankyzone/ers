@@ -7,6 +7,7 @@ import {
   CUSTOMER_WALLET_SUMMARY_FIXTURE,
   RECENT_CUSTOMER_ERRANDS_FIXTURE,
   formatNairaAmount,
+  getCustomerNavigationHref,
 } from "../lib/customer-dashboard-data.ts";
 
 test("customer navigation covers the dashboard sections with unique anchors", async () => {
@@ -18,16 +19,26 @@ test("customer navigation covers the dashboard sections with unique anchors", as
   const hrefs = CUSTOMER_WORKSPACE_NAVIGATION.map(({ href }) => href);
   assert.equal(new Set(hrefs).size, hrefs.length);
   assert.ok(hrefs.every((href) => /^#[a-z-]+$/.test(href)));
+  assert.equal(getCustomerNavigationHref("#profile"), "#profile");
+  assert.equal(getCustomerNavigationHref("#not-a-section"), null);
 
-  const page = await readFile(
-    new URL("../app/customer/page.tsx", import.meta.url),
-    "utf8",
-  );
-  const componentIds = await Promise.all([
-    readFile(new URL("../app/customer/wallet-summary.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/customer/recent-errands.tsx", import.meta.url), "utf8"),
+  const [page, navigation, componentIds] = await Promise.all([
+    readFile(new URL("../app/customer/page.tsx", import.meta.url), "utf8"),
+    readFile(
+      new URL("../app/customer/section-navigation.tsx", import.meta.url),
+      "utf8",
+    ),
+    Promise.all([
+      readFile(new URL("../app/customer/wallet-summary.tsx", import.meta.url), "utf8"),
+      readFile(new URL("../app/customer/recent-errands.tsx", import.meta.url), "utf8"),
+    ]),
   ]);
   const sectionMarkup = `${page}\n${componentIds.join("\n")}`;
+  assert.match(page, /<CustomerSectionNavigation\s*\/>/);
+  assert.match(navigation, /href=\{href\}/);
+  assert.match(navigation, /aria-current=\{isActive \? "location" : undefined\}/);
+  assert.match(navigation, /history\.replaceState/);
+  assert.match(navigation, /scrollIntoView/);
   for (const href of hrefs) {
     assert.ok(sectionMarkup.includes(`id="${href.slice(1)}"`), `${href} has a target`);
   }

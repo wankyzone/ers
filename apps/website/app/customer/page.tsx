@@ -2,18 +2,14 @@ import {
   ArrowDownRight,
   ArrowRight,
   ClipboardList,
-  CreditCard,
-  LayoutDashboard,
   Plus,
   Settings,
-  WalletCards,
   type LucideIcon,
 } from "lucide-react";
 import { requireCustomerUser } from "../../lib/customer-profile";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
 import {
   CUSTOMER_DASHBOARD_SAMPLE_NOTICE,
-  CUSTOMER_WORKSPACE_NAVIGATION,
   CUSTOMER_WALLET_SUMMARY_FIXTURE,
   RECENT_CUSTOMER_ERRANDS_FIXTURE,
   type CustomerDashboardState,
@@ -23,18 +19,8 @@ import {
 import ErrandForm from "./errand-form";
 import ProfileForm from "./profile-form";
 import RecentErrands from "./recent-errands";
+import CustomerSectionNavigation from "./section-navigation";
 import WalletSummary from "./wallet-summary";
-
-const NAVIGATION_ICONS: Record<
-  (typeof CUSTOMER_WORKSPACE_NAVIGATION)[number]["href"],
-  LucideIcon
-> = {
-  "#overview": LayoutDashboard,
-  "#my-errands": ClipboardList,
-  "#wallet": WalletCards,
-  "#transactions": CreditCard,
-  "#profile": Settings,
-};
 
 export default async function CustomerDashboardPage() {
   const supabase = await createSupabaseServerClient();
@@ -106,32 +92,7 @@ export default async function CustomerDashboardPage() {
         </div>
       </section>
 
-      <nav
-        aria-label="Customer workspace sections"
-        className="sticky top-0 z-30 -mx-4 mt-6 overflow-x-auto border-y border-white/10 bg-[#080d0a]/95 px-4 backdrop-blur-xl sm:-mx-6 sm:px-6"
-      >
-        <ul className="mx-auto flex min-h-14 max-w-7xl items-center gap-1">
-          {CUSTOMER_WORKSPACE_NAVIGATION.map(({ label, href }) => {
-            const Icon = NAVIGATION_ICONS[href];
-            return (
-              <li key={href} className="shrink-0">
-                <a
-                  href={href}
-                  aria-current={href === "#overview" ? "location" : undefined}
-                  className={`inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-xs font-semibold transition sm:px-4 sm:text-sm ${
-                    href === "#overview"
-                      ? "bg-[#19c963]/15 text-[#a5f2bd]"
-                      : "text-white/55 hover:bg-white/5 hover:text-white"
-                  }`}
-                >
-                  <Icon size={16} aria-hidden="true" />
-                  {label}
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+      <CustomerSectionNavigation />
 
       <div className="mt-7 grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
         <WalletSummary state={walletState} />

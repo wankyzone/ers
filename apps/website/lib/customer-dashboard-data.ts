@@ -33,6 +33,12 @@ export const CUSTOMER_WORKSPACE_NAVIGATION = [
   { label: "Profile and Settings", href: "#profile" },
 ] as const;
 
+export function getCustomerNavigationHref(hash: string) {
+  return (
+    CUSTOMER_WORKSPACE_NAVIGATION.find(({ href }) => href === hash)?.href ?? null
+  );
+}
+
 export const CUSTOMER_DASHBOARD_SAMPLE_NOTICE =
   "Sample data only — wallet and errand details are not live.";
 
