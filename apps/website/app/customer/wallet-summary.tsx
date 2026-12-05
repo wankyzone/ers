@@ -11,9 +11,8 @@ export default function WalletSummary({
 }) {
   return (
     <section
-      id="wallet"
       aria-labelledby="wallet-heading"
-      className="scroll-mt-24 overflow-hidden rounded-3xl border border-[#19c963]/20 bg-gradient-to-br from-[#11271a] via-[#111a15] to-[#111a15] p-6 sm:p-8"
+      className="overflow-hidden rounded-3xl border border-[#19c963]/20 bg-gradient-to-br from-[#11271a] via-[#111a15] to-[#111a15] p-6 sm:p-8"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>

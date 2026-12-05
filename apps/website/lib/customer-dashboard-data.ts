@@ -26,18 +26,12 @@ export type RecentCustomerErrand = {
 };
 
 export const CUSTOMER_WORKSPACE_NAVIGATION = [
-  { label: "Overview", href: "#overview" },
-  { label: "My Errands", href: "#my-errands" },
-  { label: "Wallet", href: "#wallet" },
-  { label: "Transactions", href: "#transactions" },
-  { label: "Profile and Settings", href: "#profile" },
+  { label: "Overview", href: "/customer" },
+  { label: "My Errands", href: "/customer/errands" },
+  { label: "Wallet", href: "/customer/wallet" },
+  { label: "Transactions", href: "/customer/transactions" },
+  { label: "Profile and Settings", href: "/customer/profile" },
 ] as const;
-
-export function getCustomerNavigationHref(hash: string) {
-  return (
-    CUSTOMER_WORKSPACE_NAVIGATION.find(({ href }) => href === hash)?.href ?? null
-  );
-}
 
 export const CUSTOMER_DASHBOARD_SAMPLE_NOTICE =
   "Sample data only — wallet and errand details are not live.";

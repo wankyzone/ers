@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {
   formatNairaAmount,
   type CustomerDashboardState,
@@ -24,9 +25,8 @@ export default function RecentErrands({
 }) {
   return (
     <section
-      id="my-errands"
       aria-labelledby="recent-errands-heading"
-      className="scroll-mt-24 rounded-3xl border border-white/10 bg-[#111a15] p-6 sm:p-8"
+      className="rounded-3xl border border-white/10 bg-[#111a15] p-6 sm:p-8"
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -61,12 +61,12 @@ export default function RecentErrands({
           <p className="mt-2 text-sm text-white/55">
             Your errands will show up here once you create one.
           </p>
-          <a
-            href="#create-errand"
+          <Link
+            href="/customer/errands#new-errand"
             className="mt-4 inline-flex min-h-10 items-center rounded-full bg-[#19c963] px-4 text-sm font-bold text-[#07110b] transition hover:bg-[#42df7d]"
           >
             Create an errand
-          </a>
+          </Link>
         </div>
       )}
 
@@ -83,12 +83,12 @@ export default function RecentErrands({
             <p className="mt-2 text-sm text-white/55">
               Your errands will show up here once you create one.
             </p>
-            <a
-              href="#create-errand"
+            <Link
+              href="/customer/errands#new-errand"
               className="mt-4 inline-flex min-h-10 items-center rounded-full bg-[#19c963] px-4 text-sm font-bold text-[#07110b] transition hover:bg-[#42df7d]"
             >
               Create an errand
-            </a>
+            </Link>
           </div>
         ) : (
           <ul className="mt-6 divide-y divide-white/[0.08]">

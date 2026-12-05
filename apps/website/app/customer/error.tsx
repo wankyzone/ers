@@ -12,7 +12,7 @@ export default function CustomerDashboardError({
         Customer workspace
       </p>
       <h1 className="mt-3 font-display text-3xl font-extrabold">
-        We couldn’t load your dashboard
+        We couldn’t load your customer workspace
       </h1>
       <p className="mt-3 text-sm leading-6 text-white/60">
         Your account details are safe. Please try loading the workspace again.

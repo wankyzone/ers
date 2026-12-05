@@ -6,6 +6,7 @@ import {
   Settings,
   type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { requireCustomerUser } from "../../lib/customer-profile";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
 import {
@@ -16,15 +17,12 @@ import {
   type CustomerWalletSummary,
   type RecentCustomerErrand,
 } from "../../lib/customer-dashboard-data";
-import ErrandForm from "./errand-form";
-import ProfileForm from "./profile-form";
 import RecentErrands from "./recent-errands";
-import CustomerSectionNavigation from "./section-navigation";
 import WalletSummary from "./wallet-summary";
 
 export default async function CustomerDashboardPage() {
   const supabase = await createSupabaseServerClient();
-  const { user, profile } = await requireCustomerUser(supabase);
+  const { profile } = await requireCustomerUser(supabase);
   const walletState: CustomerDashboardState<CustomerWalletSummary> = {
     status: "ready",
     data: CUSTOMER_WALLET_SUMMARY_FIXTURE,
@@ -39,9 +37,8 @@ export default async function CustomerDashboardPage() {
   return (
     <main className="mx-auto max-w-7xl px-4 pb-14 pt-8 sm:px-6 sm:pb-20 sm:pt-10">
       <section
-        id="overview"
         aria-labelledby="dashboard-heading"
-        className="scroll-mt-24 overflow-hidden rounded-3xl border border-white/10 bg-[radial-gradient(ellipse_at_top_right,rgba(25,201,99,0.12),transparent_48%),#111a15] p-6 sm:p-9"
+        className="overflow-hidden rounded-3xl border border-white/10 bg-[radial-gradient(ellipse_at_top_right,rgba(25,201,99,0.12),transparent_48%),#111a15] p-6 sm:p-9"
       >
         <div className="flex flex-col justify-between gap-7 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
@@ -75,24 +72,22 @@ export default async function CustomerDashboardPage() {
         </div>
 
         <div className="mt-7 flex flex-wrap gap-3">
-          <a
-            href="#create-errand"
+          <Link
+            href="/customer/errands#new-errand"
             className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#19c963] px-5 text-sm font-bold text-[#07110b] transition hover:bg-[#42df7d]"
           >
             <Plus size={17} aria-hidden="true" />
             Create an errand
-          </a>
-          <a
-            href="#my-errands"
+          </Link>
+          <Link
+            href="/customer/errands"
             className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 px-5 text-sm font-semibold text-white/80 transition hover:border-[#68e992]/50 hover:text-white"
           >
             View recent errands
             <ArrowRight size={16} aria-hidden="true" />
-          </a>
+          </Link>
         </div>
       </section>
-
-      <CustomerSectionNavigation />
 
       <div className="mt-7 grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
         <WalletSummary state={walletState} />
@@ -108,19 +103,19 @@ export default async function CustomerDashboardPage() {
           </h2>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
             <QuickAction
-              href="#create-errand"
+              href="/customer/errands#new-errand"
               icon={Plus}
               title="Create an errand"
               description="Tell us what you need taken care of."
             />
             <QuickAction
-              href="#my-errands"
+              href="/customer/errands"
               icon={ClipboardList}
               title="Check recent errands"
               description="See a snapshot of your latest activity."
             />
             <QuickAction
-              href="#profile"
+              href="/customer/profile"
               icon={Settings}
               title="Update your profile"
               description="Keep your customer details up to date."
@@ -129,55 +124,9 @@ export default async function CustomerDashboardPage() {
         </section>
       </div>
 
-      <div className="mt-7 grid gap-6 xl:grid-cols-[1.45fr_0.75fr]">
+      <div className="mt-7">
         <RecentErrands state={recentErrandsState} />
-        <section
-          id="transactions"
-          aria-labelledby="transactions-heading"
-          className="scroll-mt-24 rounded-3xl border border-white/10 bg-[#111a15] p-6 sm:p-8"
-        >
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/40">
-            Coming next
-          </p>
-          <h2 id="transactions-heading" className="mt-2 text-xl font-bold">
-            Transactions
-          </h2>
-          <p className="mt-3 text-sm leading-6 text-white/55">
-            Your transaction history will have its own view here. No payment
-            activity is shown in this preview.
-          </p>
-          <div className="mt-6 flex h-28 items-center justify-center rounded-2xl border border-dashed border-white/10 text-sm text-white/30">
-            Transaction history not connected
-          </div>
-        </section>
       </div>
-
-      <section
-        id="create-errand"
-        aria-label="Create an errand"
-        className="scroll-mt-24 mt-7"
-      >
-        <ErrandForm />
-      </section>
-
-      <section
-        id="profile"
-        aria-labelledby="profile-heading"
-        className="scroll-mt-24 mt-7 rounded-3xl border border-white/10 bg-[#111a15] p-6 sm:p-8"
-      >
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#68e992]">
-              Account
-            </p>
-            <h2 id="profile-heading" className="mt-2 text-xl font-bold">
-              Profile and Settings
-            </h2>
-          </div>
-          <p className="text-sm text-white/50">{user?.email}</p>
-        </div>
-        <ProfileForm initialName={profile?.full_name ?? ""} />
-      </section>
     </main>
   );
 }
@@ -194,7 +143,7 @@ function QuickAction({
   description: string;
 }) {
   return (
-    <a
+    <Link
       href={href}
       className="group flex min-h-20 items-center gap-3 rounded-2xl border border-white/10 bg-black/10 p-4 transition hover:border-[#19c963]/30 hover:bg-[#19c963]/[0.04]"
     >
@@ -215,6 +164,6 @@ function QuickAction({
         className="ml-auto shrink-0 text-white/30 transition group-hover:translate-x-0.5 group-hover:text-[#68e992]"
         aria-hidden="true"
       />
-    </a>
+    </Link>
   );
 }
