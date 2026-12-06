@@ -1,27 +1,14 @@
-router.post('/verify', async (req, res) => {
-  const userId = req.headers['x-user-id'];
-  const deviceId = req.headers['x-device-id'];
-  const { code } = req.body;
+import express from 'express';
+import { authenticate } from '../../modules/protect/authenticate.js';
 
-  const otp = await db.otp.findLatest(userId);
+const router = express.Router();
 
-  if (!otp || otp.used || otp.code !== code) {
-    return res.status(400).json({ message: 'Invalid OTP' });
-  }
-
-  if (new Date() > otp.expires_at) {
-    return res.status(400).json({ message: 'OTP expired' });
-  }
-
-  // ✅ mark used
-  await db.otp.update(otp.id, { used: true });
-
-  // ✅ TRUST DEVICE
-  await db.devices.create({
-    user_id: userId,
-    device_id: deviceId,
-    is_trusted: true,
+router.post('/verify', authenticate, async (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    code: 'OTP_NOT_AVAILABLE',
+    message: 'OTP verification is not available.',
   });
-
-  return res.json({ success: true });
 });
+
+export default router;

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   ensureCustomerProfile,
   isEmailVerified,
+  isCustomerRole,
   requireCustomerUser,
   updateCustomerProfileName,
 } from "../../../../lib/customer-profile";
@@ -10,9 +11,30 @@ import { createSupabaseServerClient } from "../../../../lib/supabase/server";
 
 export async function GET() {
   const supabase = await createSupabaseServerClient(true);
-  const { user, profile } = await requireCustomerUser(supabase);
+  const { user, profile, status, code } = await requireCustomerUser(supabase);
+  if (status === "email_not_verified") {
+    return NextResponse.json(
+      { error: "Email verification is required.", code: "EMAIL_NOT_VERIFIED" },
+      { status: 403 },
+    );
+  }
+  if (status === "profile_missing") {
+    return NextResponse.json(
+      { error: "Application user not found.", code: "APPLICATION_PROFILE_MISSING" },
+      { status: 403 },
+    );
+  }
+  if (status === "service_unavailable") {
+    return NextResponse.json(
+      { error: "Authentication service unavailable.", code },
+      { status: 503 },
+    );
+  }
   if (!user || !profile) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+    return NextResponse.json(
+      { error: "Invalid or expired access token.", code: code ?? "INVALID_ACCESS_TOKEN" },
+      { status: 401 },
+    );
   }
 
   return NextResponse.json({
@@ -31,12 +53,42 @@ export async function POST(request: Request) {
 
   const supabase = await createSupabaseServerClient(true);
   const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user || !isEmailVerified(data.user)) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  if (error) {
+    const invalidCodes = new Set(["bad_jwt", "invalid_jwt", "session_expired", "session_not_found", "token_expired", "user_not_found"]);
+    if (invalidCodes.has(String(error.code)) || error.name === "AuthInvalidJwtError" || error.name === "AuthSessionMissingError") {
+      return NextResponse.json(
+        { error: "Invalid or expired access token.", code: "INVALID_ACCESS_TOKEN" },
+        { status: 401 },
+      );
+    }
+    return NextResponse.json(
+      { error: "Authentication service unavailable.", code: "AUTHENTICATION_SERVICE_UNAVAILABLE" },
+      { status: 503 },
+    );
+  }
+  if (!data.user) {
+    return NextResponse.json(
+      { error: "Invalid or expired access token.", code: "INVALID_ACCESS_TOKEN" },
+      { status: 401 },
+    );
+  }
+  if (!isEmailVerified(data.user)) {
+    return NextResponse.json(
+      { error: "Email verification is required.", code: "EMAIL_NOT_VERIFIED" },
+      { status: 403 },
+    );
   }
 
-  const profile = await ensureCustomerProfile(supabase, data.user);
-  if (profile.role !== "client") {
+  let profile;
+  try {
+    profile = await ensureCustomerProfile(supabase, data.user);
+  } catch {
+    return NextResponse.json(
+      { error: "Authentication service unavailable.", code: "AUTHENTICATION_SERVICE_UNAVAILABLE" },
+      { status: 503 },
+    );
+  }
+  if (!isCustomerRole(profile.role)) {
     return NextResponse.json(
       { error: "This account does not have customer access." },
       { status: 403 },
@@ -58,9 +110,30 @@ export async function PATCH(request: Request) {
   }
 
   const supabase = await createSupabaseServerClient(true);
-  const { user, profile } = await requireCustomerUser(supabase);
+  const { user, profile, status, code } = await requireCustomerUser(supabase);
+  if (status === "email_not_verified") {
+    return NextResponse.json(
+      { error: "Email verification is required.", code: "EMAIL_NOT_VERIFIED" },
+      { status: 403 },
+    );
+  }
+  if (status === "profile_missing") {
+    return NextResponse.json(
+      { error: "Application user not found.", code: "APPLICATION_PROFILE_MISSING" },
+      { status: 403 },
+    );
+  }
+  if (status === "service_unavailable") {
+    return NextResponse.json(
+      { error: "Authentication service unavailable.", code },
+      { status: 503 },
+    );
+  }
   if (!user || !profile) {
-    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+    return NextResponse.json(
+      { error: "Invalid or expired access token.", code: code ?? "INVALID_ACCESS_TOKEN" },
+      { status: 401 },
+    );
   }
 
   let body: unknown;

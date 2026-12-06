@@ -1,24 +1,33 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
-import { Syne, DM_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import CookieBanner from "./components/CookieBanner";
 import Analytics from "./components/Analytics";
 import { getSiteUrl, isProductionDeployment } from "../lib/site-config";
 
 // Display font — distinctive, strong, memorable
-const syne = Syne({
-  subsets: ["latin"],
+const syne = localFont({
+  src: [
+    { path: "../public/fonts/syne-400.ttf", weight: "400" },
+    { path: "../public/fonts/syne-500.ttf", weight: "500" },
+    { path: "../public/fonts/syne-600.ttf", weight: "600" },
+    { path: "../public/fonts/syne-700.ttf", weight: "700" },
+    { path: "../public/fonts/syne-800.ttf", weight: "800" },
+  ],
   display: "swap",
   variable: "--font-syne",
-  weight: ["400", "500", "600", "700", "800"],
 });
 
 // Body font — clean, legible at small sizes
-const dmSans = DM_Sans({
-  subsets: ["latin"],
+const dmSans = localFont({
+  src: [
+    { path: "../public/fonts/dm-sans-300.ttf", weight: "300" },
+    { path: "../public/fonts/dm-sans-400.ttf", weight: "400" },
+    { path: "../public/fonts/dm-sans-500.ttf", weight: "500" },
+    { path: "../public/fonts/dm-sans-600.ttf", weight: "600" },
+  ],
   display: "swap",
   variable: "--font-dm-sans",
-  weight: ["300", "400", "500", "600"],
 });
 
 const SITE_URL = getSiteUrl();

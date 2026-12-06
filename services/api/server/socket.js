@@ -1,8 +1,25 @@
 import { Server } from 'socket.io';
 import {
+  AUTH_ERROR_CODES,
   verifyAccessToken,
   getApplicationUser,
 } from '../modules/protect/index.js';
+
+function getSocketAuthError(code, isAccountFailure = false) {
+  if (code === AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED) {
+    return 'Email verification is required.';
+  }
+
+  if (code === AUTH_ERROR_CODES.AUTHENTICATION_SERVICE_UNAVAILABLE) {
+    return 'Authentication service unavailable.';
+  }
+
+  if (code === AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN && !isAccountFailure) {
+    return 'Invalid or expired access token.';
+  }
+
+  return 'Authentication failed.';
+}
 
 export function initSocket(
   server,
@@ -32,9 +49,7 @@ export function initSocket(
       const authResult = await protect.verifyAccessToken(accessToken);
 
       if (!authResult.success) {
-        return next(
-          new Error(authResult.message ?? 'Invalid access token.')
-        );
+        return next(new Error(getSocketAuthError(authResult.code)));
       }
 
       const accountResult = await protect.getApplicationUser(
@@ -42,11 +57,7 @@ export function initSocket(
       );
 
       if (!accountResult.success) {
-        return next(
-          new Error(
-            accountResult.message ?? 'Application user not found.'
-          )
-        );
+        return next(new Error(getSocketAuthError(accountResult.code, true)));
       }
 
       socket.user = accountResult.user;

@@ -6,6 +6,8 @@ import { useState, type FormEvent } from "react";
 import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
 import {
   getLoginErrorMessage,
+  isEmailConfirmationRequired,
+  PENDING_VERIFICATION_EMAIL_KEY,
   getSignupOutcome,
   requestCustomerPasswordReset,
   signInCustomer,
@@ -24,6 +26,15 @@ type AuthMode = "signup" | "login" | "recovery" | "reset";
 
 const fieldClass =
   "mt-2 min-h-12 w-full rounded-xl border border-white/15 bg-[#111a15] px-4 py-3 text-base text-white placeholder:text-white/35 focus:border-[#19c963] focus:outline-none focus:ring-2 focus:ring-[#19c963]/30 disabled:opacity-60";
+
+function rememberVerificationEmail(email: string) {
+  try {
+    window.sessionStorage.setItem(PENDING_VERIFICATION_EMAIL_KEY, email);
+  } catch (error) {
+    if (error instanceof DOMException) return;
+    throw error;
+  }
+}
 
 export default function CustomerAuthForm({
   mode,
@@ -105,9 +116,9 @@ export default function CustomerAuthForm({
           return;
         }
 
-        setMessage(
-          "If this address can be registered, a verification link will be sent.",
-        );
+        rememberVerificationEmail(normalizedEmail);
+        router.replace("/verify-email");
+        router.refresh();
         return;
       }
 
@@ -118,25 +129,53 @@ export default function CustomerAuthForm({
           password,
         );
         if (loginError) {
+          if (isEmailConfirmationRequired(loginError.message)) {
+            rememberVerificationEmail(normalizedEmail);
+            router.replace("/verify-email");
+            router.refresh();
+            return;
+          }
           setError(getLoginErrorMessage(loginError.message));
           return;
         }
         if (!isEmailVerified(loginData.user)) {
-          setError("Verify your email before signing in.");
+          rememberVerificationEmail(normalizedEmail);
+          router.replace("/verify-email");
+          router.refresh();
           return;
         }
-        const profileResponse = await fetch("/api/customer/profile", {
-          method: "POST",
+        const workspaceResponse = await fetch("/api/auth/workspaces", {
+          cache: "no-store",
         });
-        if (!profileResponse.ok) {
+        if (workspaceResponse.status === 403) {
           setError(
-            profileResponse.status === 403
-              ? "This account does not have customer access."
-              : "We couldn't load your customer profile. Please try again.",
+            "This account does not currently have access to a customer or runner workspace. Contact ERS support if you believe this is a mistake.",
           );
           return;
         }
-        router.replace("/customer");
+        if (!workspaceResponse.ok) {
+          if (workspaceResponse.status === 401) {
+            rememberVerificationEmail(normalizedEmail);
+            router.replace("/verify-email");
+            router.refresh();
+            return;
+          }
+          setError("We couldn't verify your account access. Please try again.");
+          return;
+        }
+
+        const workspaceResult: unknown = await workspaceResponse.json();
+        if (
+          !workspaceResult ||
+          typeof workspaceResult !== "object" ||
+          !("defaultWorkspace" in workspaceResult) ||
+          (workspaceResult.defaultWorkspace !== "/customer" &&
+            workspaceResult.defaultWorkspace !== "/runner")
+        ) {
+          setError("We couldn't verify your account access. Please try again.");
+          return;
+        }
+        router.replace(workspaceResult.defaultWorkspace);
         router.refresh();
         return;
       }
@@ -164,7 +203,7 @@ export default function CustomerAuthForm({
         return;
       }
       setMessage("Your password has been updated.");
-      router.replace("/customer");
+      router.replace("/workspace");
       router.refresh();
     } catch (error) {
       if (!(error instanceof Error)) throw error;

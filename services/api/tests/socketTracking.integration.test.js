@@ -73,6 +73,7 @@ const protect = {
 
     return {
       success: Boolean(entry),
+      code: entry ? undefined : 'INVALID_ACCESS_TOKEN',
       user: { id: entry?.[0] },
       message: 'Invalid or expired access token.',
     };
@@ -86,12 +87,12 @@ const protect = {
 
 const servers = new Set();
 
-async function createSocketServer() {
+async function createSocketServer(authService = protect) {
   const httpServer = http.createServer();
 
   const getErrand = async (errandId) => ERRANDS[errandId] ?? null;
 
-  const io = initSocket(httpServer, protect, {
+  const io = initSocket(httpServer, authService, {
     getErrand,
   });
 
@@ -284,6 +285,108 @@ test('invalid access token is rejected', async () => {
   await assert.rejects(
     connectClient(url, { accessToken: 'invalid-access-token' }),
     (error) => error.message === 'Invalid or expired access token.'
+  );
+});
+
+test('unverified user is rejected without exposing account details', async () => {
+  const { url } = await createSocketServer({
+    async verifyAccessToken() {
+      return {
+        success: false,
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'internal email verification detail',
+      };
+    },
+    async getApplicationUser() {
+      assert.fail('Unverified users must not reach profile lookup');
+    },
+  });
+
+  await assert.rejects(
+    connectClient(url, 'unverified-access-token'),
+    (error) => {
+      assert.equal(error.message, 'Email verification is required.');
+      assert.doesNotMatch(error.message, /internal email verification detail/);
+      return true;
+    }
+  );
+});
+
+test('profile lookup failure is rejected without exposing database details', async () => {
+  const { url } = await createSocketServer({
+    async verifyAccessToken() {
+      return {
+        success: true,
+        user: { id: 'database-failure-user' },
+      };
+    },
+    async getApplicationUser() {
+      return {
+        success: false,
+        code: 'AUTHENTICATION_SERVICE_UNAVAILABLE',
+        message: 'private database connection detail',
+      };
+    },
+  });
+
+  await assert.rejects(
+    connectClient(url, 'database-failure-token'),
+    (error) => {
+      assert.equal(error.message, 'Authentication service unavailable.');
+      assert.doesNotMatch(error.message, /private database connection detail/);
+      return true;
+    }
+  );
+});
+
+test('missing application profile is rejected without exposing account details', async () => {
+  const { url } = await createSocketServer({
+    async verifyAccessToken() {
+      return {
+        success: true,
+        user: { id: 'missing-profile-user' },
+      };
+    },
+    async getApplicationUser() {
+      return {
+        success: false,
+        code: 'APPLICATION_PROFILE_MISSING',
+        message: 'Application user not found: private-account-detail',
+      };
+    },
+  });
+
+  await assert.rejects(
+    connectClient(url, 'missing-profile-token'),
+    (error) => {
+      assert.equal(error.message, 'Authentication failed.');
+      assert.doesNotMatch(error.message, /private-account-detail|Application user/);
+      return true;
+    }
+  );
+});
+
+test('authentication infrastructure failure is rejected without exposing Auth API details', async () => {
+  const { url } = await createSocketServer({
+    async verifyAccessToken() {
+      return {
+        success: false,
+        code: 'AUTHENTICATION_SERVICE_UNAVAILABLE',
+        message: 'private Supabase Auth API detail',
+      };
+    },
+    async getApplicationUser() {
+      assert.fail('Auth API failure must not trigger profile lookup');
+    },
+  });
+
+  await assert.rejects(
+    connectClient(url, 'auth-service-failure-token'),
+    (error) => {
+      assert.equal(error.message, 'Authentication service unavailable.');
+      assert.doesNotMatch(error.message, /private Supabase Auth API detail/);
+      return true;
+    }
   );
 });
 

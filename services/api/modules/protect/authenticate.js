@@ -1,7 +1,41 @@
 import {
+  AUTH_ERROR_CODES,
   verifyAccessToken,
   getApplicationUser,
 } from "./authService.js";
+
+const AUTH_FAILURE_RESPONSES = {
+  [AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN]: {
+    status: 401,
+    message: "Invalid or expired access token.",
+  },
+  [AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED]: {
+    status: 403,
+    message: "Email verification is required.",
+  },
+  [AUTH_ERROR_CODES.APPLICATION_PROFILE_MISSING]: {
+    status: 403,
+    message: "Application user not found.",
+  },
+  [AUTH_ERROR_CODES.AUTHENTICATION_SERVICE_UNAVAILABLE]: {
+    status: 503,
+    message: "Authentication service unavailable.",
+  },
+};
+
+function sendAuthFailure(res, code, messageOverride) {
+  const failure =
+    AUTH_FAILURE_RESPONSES[code] ??
+    AUTH_FAILURE_RESPONSES[AUTH_ERROR_CODES.AUTHENTICATION_SERVICE_UNAVAILABLE];
+
+  return res.status(failure.status).json({
+    success: false,
+    code: AUTH_FAILURE_RESPONSES[code]
+      ? code
+      : AUTH_ERROR_CODES.AUTHENTICATION_SERVICE_UNAVAILABLE,
+    message: messageOverride ?? failure.message,
+  });
+}
 
 /**
  * Wanky Protect authentication middleware.
@@ -12,15 +46,21 @@ import {
  * 3. Resolve the corresponding ERS account.
  * 4. Attach trusted identity information to req.user.
  */
-export async function authenticate(req, res, next) {
+export async function authenticate(
+  req,
+  res,
+  next,
+  authService = { verifyAccessToken, getApplicationUser },
+) {
   try {
     const authorization = req.headers.authorization;
 
     if (!authorization) {
-      return res.status(401).json({
-        success: false,
-        message: "Authorization header is required.",
-      });
+      return sendAuthFailure(
+        res,
+        AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+        "Authorization header is required.",
+      );
     }
 
     const [scheme, token] = authorization.split(" ");
@@ -29,30 +69,25 @@ export async function authenticate(req, res, next) {
       scheme?.toLowerCase() !== "bearer" ||
       !token
     ) {
-      return res.status(401).json({
-        success: false,
-        message: "Authorization header must use the Bearer scheme.",
-      });
+      return sendAuthFailure(
+        res,
+        AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+        "Authorization header must use the Bearer scheme.",
+      );
     }
 
-    const authResult = await verifyAccessToken(token);
+    const authResult = await authService.verifyAccessToken(token);
 
     if (!authResult.success) {
-      return res.status(401).json({
-        success: false,
-        message: authResult.message,
-      });
+      return sendAuthFailure(res, authResult.code);
     }
 
-    const accountResult = await getApplicationUser(
+    const accountResult = await authService.getApplicationUser(
       authResult.user.id
     );
 
     if (!accountResult.success) {
-      return res.status(403).json({
-        success: false,
-        message: accountResult.message,
-      });
+      return sendAuthFailure(res, accountResult.code);
     }
 
     req.user = {
@@ -77,8 +112,9 @@ export async function authenticate(req, res, next) {
       error
     );
 
-    return res.status(500).json({
+    return res.status(503).json({
       success: false,
+      code: AUTH_ERROR_CODES.AUTHENTICATION_SERVICE_UNAVAILABLE,
       message: "Authentication service unavailable.",
     });
   }

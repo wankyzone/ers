@@ -27,6 +27,8 @@ export type AccountAccessStatus =
   | "invalid_authentication"
   | "email_not_verified"
   | "profile_missing"
+  | "access_denied"
+  | "capability_unavailable"
   | "service_unavailable";
 
 export type Workspace = "customer" | "runner";
@@ -35,6 +37,30 @@ const NO_CAPABILITIES: AccountCapabilities = {
   customer: false,
   runner: false,
 };
+
+const INVALID_AUTH_CODES = new Set([
+  "bad_jwt",
+  "invalid_jwt",
+  "session_expired",
+  "session_not_found",
+  "token_expired",
+  "user_not_found",
+]);
+const INVALID_AUTH_NAMES = new Set([
+  "AuthInvalidJwtError",
+  "AuthSessionMissingError",
+]);
+
+export function isInvalidAuthenticationError(
+  error: { code?: string; name?: string; status?: number } | null | undefined,
+) {
+  return Boolean(
+    error &&
+      (error.status === 401 ||
+        INVALID_AUTH_CODES.has(String(error.code)) ||
+        INVALID_AUTH_NAMES.has(String(error.name))),
+  );
+}
 
 export async function getCustomerProfile(
   supabase: SupabaseClient,
@@ -50,6 +76,8 @@ export async function getCustomerProfile(
   return profile as CustomerProfile | null;
 }
 
+class CapabilityResolutionError extends Error {}
+
 export async function getAccountAccess(
   supabase: SupabaseClient,
   user: User,
@@ -63,11 +91,17 @@ export async function getAccountAccess(
     return { profile, capabilities: NO_CAPABILITIES };
   }
 
-  const { data: runnerCapability, error } = await supabase.rpc(
-    "current_user_has_approved_runner_capability",
-  );
-  if (error || typeof runnerCapability !== "boolean") {
-    throw new Error("Unable to resolve account capabilities.");
+  let runnerCapability: boolean;
+  try {
+    const { data, error } = await supabase.rpc(
+      "current_user_has_approved_runner_capability",
+    );
+    if (error || typeof data !== "boolean") {
+      throw new CapabilityResolutionError();
+    }
+    runnerCapability = data;
+  } catch {
+    throw new CapabilityResolutionError();
   }
 
   return {
@@ -79,24 +113,20 @@ export async function getAccountAccess(
   };
 }
 
-export async function getSignedInAccountAccess(supabase: SupabaseClient) {
+export type SignedInAccountAccess = {
+  user: User | null;
+  profile: CustomerProfile | null;
+  capabilities: AccountCapabilities;
+  status: AccountAccessStatus;
+  code: string | null;
+};
+
+export async function getSignedInAccountAccess(
+  supabase: SupabaseClient,
+): Promise<SignedInAccountAccess> {
   const { data, error } = await supabase.auth.getUser();
   if (error) {
-    const invalidCodes = new Set([
-      "bad_jwt",
-      "invalid_jwt",
-      "session_expired",
-      "session_not_found",
-      "token_expired",
-      "user_not_found",
-    ]);
-    const invalidNames = new Set([
-      "AuthInvalidJwtError",
-      "AuthSessionMissingError",
-    ]);
-    const invalid =
-      invalidCodes.has(String(error.code)) ||
-      invalidNames.has(String(error.name));
+    const invalid = isInvalidAuthenticationError(error);
 
     return {
       user: null,
@@ -141,13 +171,13 @@ export async function getSignedInAccountAccess(supabase: SupabaseClient) {
         code: "APPLICATION_PROFILE_MISSING",
       };
     }
-    if (!isCustomerRole(profile.role)) {
+    if (profile.id !== data.user.id || !isCustomerRole(profile.role)) {
       return {
-        user: null,
-        profile: null,
+        user: data.user,
+        profile,
         capabilities: NO_CAPABILITIES,
-        status: "profile_missing",
-        code: "APPLICATION_PROFILE_MISSING",
+        status: "access_denied",
+        code: "WORKSPACE_ACCESS_DENIED",
       };
     }
     return {
@@ -157,7 +187,16 @@ export async function getSignedInAccountAccess(supabase: SupabaseClient) {
       status: "authenticated",
       code: null,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof CapabilityResolutionError) {
+      return {
+        user: null,
+        profile: null,
+        capabilities: NO_CAPABILITIES,
+        status: "capability_unavailable",
+        code: "CAPABILITY_SERVICE_UNAVAILABLE",
+      };
+    }
     return {
       user: null,
       profile: null,

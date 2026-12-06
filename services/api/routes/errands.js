@@ -266,53 +266,11 @@ router.post('/:id/confirm', authenticate, authorize('client'), async (req, res) 
 
 /* ================= WITHDRAW ================= */
 router.post('/paystack/withdraw', authenticate, authorize('runner'), async (req, res) => {
-  const user_id = req.user.id;
-  const { amount, recipient_code } = req.body;
-
-  const { data: wallet } = await supabase
-    .from('wallets')
-    .select('*')
-    .eq('user_id', user_id)
-    .single();
-
-  if (wallet.available_balance < amount) {
-    return res.status(400).json({ error: 'Insufficient balance' });
-  }
-
-  try {
-    const response = await axios.post(
-      'https://api.paystack.co/transfer',
-      {
-        source: 'balance',
-        amount: amount * 100,
-        recipient: recipient_code
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`
-        }
-      }
-    );
-
-    await supabase
-  .from('wallets')
-  .update({
-    available_balance: wallet.available_balance - amount
-  })
-  .eq('user_id', user_id);
-
-    await supabase.from('transactions').insert([{
-      user_id,
-      amount,
-      type: 'withdraw',
-      status: 'pending',
-      reference: response.data.data.reference
-    }]);
-
-    res.json(response.data);
-  } catch (err) {
-    res.status(500).json({ error: 'Withdraw failed' });
-  }
+  return res.status(501).json({
+    success: false,
+    code: 'WITHDRAWAL_NOT_AVAILABLE',
+    error: 'Withdrawal processing is not available.',
+  });
 });
 
 
@@ -364,8 +322,16 @@ router.get('/', authenticate, async (req, res) => {
 
 /* Paystack wallet funding is handled by routes/paystack.js. */
 
-router.post('/paystack/create-recipient', async (req, res) => {
+router.post('/paystack/create-recipient', authenticate, authorize('runner'), async (req, res) => {
   const { account_number, bank_code, name } = req.body;
+
+  if (!account_number || !bank_code || !name) {
+    return res.status(400).json({ error: 'Account number, bank code, and recipient name are required.' });
+  }
+
+  if (!process.env.PAYSTACK_SECRET_KEY) {
+    return res.status(503).json({ error: 'Payment provider is not configured.' });
+  }
 
   try {
     const response = await axios.post(
@@ -386,7 +352,7 @@ router.post('/paystack/create-recipient', async (req, res) => {
 
     res.json(response.data);
   } catch (err) {
-    res.status(500).json({ error: 'Recipient failed' });
+    res.status(502).json({ error: 'Unable to create payment recipient.' });
   }
 });
 
@@ -505,148 +471,19 @@ router.get('/wallet', authenticate, async (req, res) => {
 });
 
 router.post('/withdraw', authenticate, async (req, res) => {
-  const userId = req.user.id;
-  const { amount, pin } = req.body;
-
-  const user = await db.user.find(userId);
-
-  // ─── 1. COOLDOWN CHECK ─────────────────────────
-  if (user.cooldown_until && new Date() < user.cooldown_until) {
-    return res.status(403).json({
-      message: 'Account temporarily locked. Try again later.',
-    });
-  }
-
-  // ─── 2. PIN VALIDATION ─────────────────────────
-  const validPin = compareHash(pin, user.pin_hash);
-
-  if (!validPin) {
-    const attempts = user.pin_attempts + 1;
-
-    // lock user
-    if (attempts >= LIMITS.MAX_ATTEMPTS) {
-      await db.user.update(userId, {
-        pin_attempts: 0,
-        cooldown_until: new Date(Date.now() + LIMITS.COOLDOWN_MINUTES * 60000),
-      });
-
-      return res.status(403).json({
-        message: 'Too many attempts. Account locked for 15 minutes.',
-      });
-    }
-
-    await db.user.update(userId, {
-      pin_attempts: attempts,
-    });
-
-    return res.status(401).json({ message: 'Invalid PIN' });
-  }
-
-  // reset attempts
-  await db.user.update(userId, {
-    pin_attempts: 0,
-    cooldown_until: null,
-  });
-
-  // ─── 3. KYC CHECK ─────────────────────────────
-  if (!user.kyc_verified) {
-    return res.status(403).json({ message: 'Complete KYC first' });
-  }
-
-  // ─── 4. LIMIT CHECK ───────────────────────────
-  if (amount > LIMITS.MAX_PER_TRANSACTION) {
-    return res.status(400).json({
-      message: 'Exceeds per transaction limit',
-    });
-  }
-
-  if (user.daily_withdrawn + amount > LIMITS.DAILY_LIMIT) {
-    return res.status(400).json({
-      message: 'Daily withdrawal limit exceeded',
-    });
-  }
-
-  // ─── 5. FRAUD DETECTION ───────────────────────
-  const lastWithdraw = user.last_withdraw_at;
-
-  if (lastWithdraw && Date.now() - new Date(lastWithdraw).getTime() < 10000) {
-    return res.status(429).json({
-      message: 'Too many rapid withdrawals',
-    });
-  }
-
-  // ─── 6. DEFAULT BANK ─────────────────────────
-  const bank = await db.banks.findDefault(userId);
-
-  if (!bank) {
-    return res.status(400).json({ message: 'No default bank account' });
-  }
-
-  // ─── 7. BALANCE CHECK ─────────────────────────
-  if (user.balance < amount) {
-    return res.status(400).json({ message: 'Insufficient balance' });
-  }
-
-  // ─── 8. PROCESS TRANSFER ─────────────────────
-  const transfer = await paystack.transfer({
-    amount,
-    recipient: bank.recipient_code,
-  });
-
-  // ─── 9. UPDATE USER STATE ────────────────────
-  await db.user.update(userId, {
-    balance: user.balance - amount,
-    daily_withdrawn: user.daily_withdrawn + amount,
-    last_withdraw_at: new Date(),
-  });
-
-  // ─── 10. LOG TRANSACTION ─────────────────────
-  await db.transactions.insert({
-    user_id: userId,
-    type: 'withdrawal',
-    amount,
-    status: 'pending',
-  });
-
-  const deviceId = req.headers['x-device-id'];
-
-const device = await db.devices.find(userId, deviceId);
-
-let requireOTP = false;
-
-// 🚨 New device
-if (!device) {
-  requireOTP = true;
-}
-
-// 🚨 Large amount
-if (amount > 50000) {
-  requireOTP = true;
-}
-
-  return res.json({
-    success: true,
-    message: 'Withdrawal processing',
+  return res.status(501).json({
+    success: false,
+    code: 'WITHDRAWAL_NOT_AVAILABLE',
+    message: 'Withdrawal processing is not available.',
   });
 });
 
 router.post('/verify-otp', authenticate, async (req, res) => {
-  const userId = req.user.id;
-  const { code } = req.body;
-
-  const otp = await db.otp.findLatest(userId);
-
-  if (!otp || otp.used || otp.code !== code) {
-    return res.status(400).json({ message: 'Invalid OTP' });
-  }
-
-  if (new Date() > otp.expires_at) {
-    return res.status(400).json({ message: 'OTP expired' });
-  }
-
-  await db.otp.update(otp.id, { used: true });
-
-  return res.json({ success: true });
+  return res.status(501).json({
+    success: false,
+    code: 'OTP_NOT_AVAILABLE',
+    message: 'OTP verification is not available.',
+  });
 });
 
 export default router;

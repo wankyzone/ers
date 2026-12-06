@@ -6,7 +6,8 @@ const errorMessages: Record<string, string> = {
   verification: "Verify your email before signing in.",
   configuration: "Customer sign-in is temporarily unavailable. Please try again later.",
   profile: "Your customer profile is not ready yet. Please try again later.",
-  role: "This account does not have customer access.",
+  role: "This account does not have access to an ERS workspace.",
+  access: "This account does not currently have access to an ERS workspace.",
 };
 
 export default async function LoginPage({
@@ -32,7 +33,7 @@ export default async function LoginPage({
           Welcome back
         </h1>
         <p className="mb-8 mt-4 text-white/60">
-          Sign in to manage your customer profile.
+          Sign in to access your ERS workspaces.
         </p>
         <CustomerAuthForm mode="login" initialMessage={message} />
       </div>

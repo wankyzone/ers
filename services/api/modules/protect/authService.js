@@ -1,23 +1,99 @@
 import supabase from "../../supabase.js";
 import { resolveAccountCapabilities } from "./accountCapabilities.js";
 
-export async function verifyAccessToken(token) {
+export const AUTH_ERROR_CODES = Object.freeze({
+  INVALID_ACCESS_TOKEN: "INVALID_ACCESS_TOKEN",
+  EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
+  APPLICATION_PROFILE_MISSING: "APPLICATION_PROFILE_MISSING",
+  AUTHENTICATION_SERVICE_UNAVAILABLE: "AUTHENTICATION_SERVICE_UNAVAILABLE",
+});
+
+const INVALID_TOKEN_MESSAGE = "Invalid or expired access token.";
+const EMAIL_NOT_VERIFIED_MESSAGE = "Email verification is required.";
+const PROFILE_MISSING_MESSAGE = "Application user not found.";
+const SERVICE_UNAVAILABLE_MESSAGE = "Authentication service unavailable.";
+const INVALID_TOKEN_ERROR_CODES = new Set([
+  "bad_jwt",
+  "invalid_jwt",
+  "session_expired",
+  "session_not_found",
+  "token_expired",
+  "user_not_found",
+]);
+const INVALID_TOKEN_ERROR_NAMES = new Set([
+  "AuthInvalidJwtError",
+  "AuthSessionMissingError",
+]);
+
+function isInvalidTokenError(error) {
+  return (
+    INVALID_TOKEN_ERROR_CODES.has(error?.code) ||
+    INVALID_TOKEN_ERROR_NAMES.has(error?.name)
+  );
+}
+
+function logLookupFailure(context, userId, error) {
+  console.error(`[Wanky Protect] ${context}:`, {
+    userId,
+    code: error?.code,
+    message: error?.message,
+    details: error?.details,
+    hint: error?.hint,
+  });
+}
+
+function serviceUnavailable() {
+  return {
+    success: false,
+    code: AUTH_ERROR_CODES.AUTHENTICATION_SERVICE_UNAVAILABLE,
+    message: SERVICE_UNAVAILABLE_MESSAGE,
+  };
+}
+
+export async function verifyAccessToken(token, auth = supabase.auth) {
   if (!token) {
     return {
       success: false,
-      message: "Access token is required.",
+      code: AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+      message: INVALID_TOKEN_MESSAGE,
     };
   }
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser(token);
+  let result;
 
-  if (error || !user) {
+  try {
+    result = await auth.getUser(token);
+  } catch {
+    return serviceUnavailable();
+  }
+
+  if (result?.error) {
+    if (!isInvalidTokenError(result.error)) {
+      return serviceUnavailable();
+    }
+
     return {
       success: false,
-      message: "Invalid or expired access token.",
+      code: AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+      message: INVALID_TOKEN_MESSAGE,
+    };
+  }
+
+  const user = result?.data?.user;
+
+  if (!user) {
+    return {
+      success: false,
+      code: AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+      message: INVALID_TOKEN_MESSAGE,
+    };
+  }
+
+  if (!user.email_confirmed_at) {
+    return {
+      success: false,
+      code: AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED,
+      message: EMAIL_NOT_VERIFIED_MESSAGE,
     };
   }
 
@@ -42,21 +118,16 @@ export async function getApplicationUser(userId, db = supabase) {
     .single();
 
   if (error) {
-    console.error(
-      "[Wanky Protect] Failed to resolve application user:",
-      {
-        userId,
-        code: error.code,
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-      }
-    );
+    if (error.code === "PGRST116") {
+      return {
+        success: false,
+        code: AUTH_ERROR_CODES.APPLICATION_PROFILE_MISSING,
+        message: PROFILE_MISSING_MESSAGE,
+      };
+    }
 
-    return {
-      success: false,
-      message: "Application user not found.",
-    };
+    logLookupFailure("Failed to resolve application user", userId, error);
+    return serviceUnavailable();
   }
 
   if (!data) {
@@ -67,7 +138,8 @@ export async function getApplicationUser(userId, db = supabase) {
 
     return {
       success: false,
-      message: "Application user not found.",
+      code: AUTH_ERROR_CODES.APPLICATION_PROFILE_MISSING,
+      message: PROFILE_MISSING_MESSAGE,
     };
   }
 
@@ -84,19 +156,12 @@ export async function getApplicationUser(userId, db = supabase) {
       .maybeSingle();
 
     if (runnerError) {
-      console.error(
-        "[Wanky Protect] Failed to resolve runner capability:",
-        {
-          userId,
-          code: runnerError.code,
-          message: runnerError.message,
-        }
+      logLookupFailure(
+        "Failed to resolve runner capability",
+        userId,
+        runnerError,
       );
-
-      return {
-        success: false,
-        message: "Application user capabilities are unavailable.",
-      };
+      return serviceUnavailable();
     }
 
     runnerRecord = runner;
@@ -111,19 +176,12 @@ export async function getApplicationUser(userId, db = supabase) {
         .maybeSingle();
 
       if (applicationError) {
-        console.error(
-          "[Wanky Protect] Failed to resolve runner approval:",
-          {
-            userId,
-            code: applicationError.code,
-            message: applicationError.message,
-          }
+        logLookupFailure(
+          "Failed to resolve runner approval",
+          userId,
+          applicationError,
         );
-
-        return {
-          success: false,
-          message: "Application user capabilities are unavailable.",
-        };
+        return serviceUnavailable();
       }
 
       kycRecord = application;

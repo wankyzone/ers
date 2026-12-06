@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { requireCustomerUser } from "./customer-profile.ts";
+import { isCustomerRole, requireCustomerUser } from "./customer-profile.ts";
 
 export type CustomerErrandPayload = {
   title: string;
@@ -114,9 +114,28 @@ export async function submitCustomerErrand(
     return jsonResponse({ error: "Invalid request origin." }, 403);
   }
 
-  const { user, profile } = await requireCustomerUser(supabase);
+  const { user, profile, status, code } = await requireCustomerUser(supabase);
 
-  if (profile && profile.role !== "client") {
+  if (status === "email_not_verified") {
+    return jsonResponse(
+      { error: "Email verification is required.", code: "EMAIL_NOT_VERIFIED" },
+      403,
+    );
+  }
+  if (status === "profile_missing") {
+    return jsonResponse(
+      { error: "Application user not found.", code: "APPLICATION_PROFILE_MISSING" },
+      403,
+    );
+  }
+  if (status === "service_unavailable") {
+    return jsonResponse(
+      { error: "Authentication service unavailable.", code },
+      503,
+    );
+  }
+
+  if (profile && !isCustomerRole(profile.role)) {
     return jsonResponse(
       { error: "This account does not have customer access." },
       403,

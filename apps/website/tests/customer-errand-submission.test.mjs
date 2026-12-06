@@ -29,6 +29,11 @@ function createSupabase({
       getUser: async () => ({ data: { user }, error: null }),
       getSession: async () => ({ data: { session }, error: null }),
     },
+    rpc: async (name) => {
+      assert.equal(name, "current_user_has_approved_runner_capability");
+      calls.push(["rpc", name]);
+      return { data: false, error: null };
+    },
     from(table) {
       calls.push(["from", table]);
       return {

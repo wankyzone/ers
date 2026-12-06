@@ -2,9 +2,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
+  getAvailableWorkspacePaths,
+  getDefaultWorkspacePath,
   getLoginErrorMessage,
-  getSafeCustomerRedirectPath,
+  getVerificationResendMessage,
+  getSafeAuthRedirectPath,
+  getVerificationResendState,
   getSignupOutcome,
+  isEmailConfirmationRequired,
+  resendCustomerVerification,
   requestCustomerPasswordReset,
   signInCustomer,
   signOutCustomer,
@@ -19,21 +25,32 @@ import {
 } from "../lib/customer-auth-validation.ts";
 import {
   ensureCustomerProfile,
+  getAccountAccess,
   getCustomerProfile,
+  getSignedInAccountAccess,
   isEmailVerified,
   isCustomerRole,
   requireCustomerUser,
+  requireWorkspaceUser,
   updateCustomerProfileName,
 } from "../lib/customer-profile.ts";
 import { proxy } from "../proxy.ts";
 import { NextRequest } from "next/server.js";
 
-function createProfileClient({ user, profile }) {
+function createProfileClient({
+  user,
+  profile,
+  runnerCapability = false,
+  runnerCapabilityError = null,
+  authError = null,
+  omitAuthUser = false,
+}) {
   let currentProfile = profile;
   const lookups = [];
   const selections = [];
   const inserts = [];
   const updates = [];
+  const rpcCalls = [];
   const query = {
     select(columns) {
       selections.push(columns);
@@ -65,10 +82,18 @@ function createProfileClient({ user, profile }) {
     selections,
     inserts,
     updates,
+    rpcCalls,
     auth: {
       async getUser() {
-        return { data: { user }, error: null };
+        return {
+          data: omitAuthUser ? { user: null } : { user },
+          error: authError,
+        };
       },
+    },
+    async rpc(name) {
+      rpcCalls.push(name);
+      return { data: runnerCapability, error: runnerCapabilityError };
     },
     from(table) {
       assert.equal(table, "profiles");
@@ -127,6 +152,33 @@ test("duplicate registration and email verification use enumeration-safe outcome
   assert.equal(getSignupOutcome({ message: "Unexpected provider error" }, false, false), "error");
 });
 
+test("signup page copy changes without replacing its existing visual classes", async () => {
+  const source = await readFile(
+    new URL("../app/signup/page.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(source, /Everyday, made easier/);
+  assert.doesNotMatch(source, /Built for Nigeria/i);
+  assert.match(source, /font-bold uppercase tracking-\[0\.2em\] text-\[#68e992\]/);
+});
+
+test("verification success is confirmed server-side and offers sign-out to login", async () => {
+  const pageSource = await readFile(
+    new URL("../app/verify-email/page.tsx", import.meta.url),
+    "utf8",
+  );
+  const signOutSource = await readFile(
+    new URL("../app/customer/sign-out.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(pageSource, /createSupabaseServerClient\(\)/);
+  assert.match(pageSource, /isEmailVerified\(data\.user\)/);
+  assert.match(pageSource, /<CustomerSignOut redirectTo="\/login" \/>/);
+  assert.match(signOutSource, /router\.replace\(redirectTo\)/);
+});
+
 test("customer login validates input and uses generic credential errors", async () => {
   assert.equal(
     validateCustomerLogin({ email: "customer@example.com", password: "eightchars" }),
@@ -138,6 +190,8 @@ test("customer login validates input and uses generic credential errors", async 
   );
   assert.equal(getLoginErrorMessage("Invalid login credentials"), "Email or password is incorrect.");
   assert.equal(getLoginErrorMessage("Email not confirmed"), "Verify your email before signing in.");
+  assert.equal(isEmailConfirmationRequired("Email not confirmed"), true);
+  assert.equal(isEmailConfirmationRequired("Invalid login credentials"), false);
 
   let credentials;
   await signInCustomer(
@@ -154,6 +208,49 @@ test("customer login validates input and uses generic credential errors", async 
     email: "customer@example.com",
     password: "eightchars",
   });
+});
+
+test("verification resend uses the signup flow and maps rate limits without provider details", async () => {
+  let resendInput;
+  const result = await resendCustomerVerification(
+    {
+      async resend(input) {
+        resendInput = input;
+        return { data: {}, error: null };
+      },
+    },
+    "person@example.com",
+    "https://ers.example/auth/callback",
+  );
+
+  assert.deepEqual(resendInput, {
+    type: "signup",
+    email: "person@example.com",
+    options: { emailRedirectTo: "https://ers.example/auth/callback" },
+  });
+  assert.equal(getVerificationResendState(result.error), "success");
+  assert.equal(
+    getVerificationResendState({ status: 429, message: "private rate limit details" }),
+    "rate-limited",
+  );
+  assert.equal(
+    getVerificationResendState({ status: 500, message: "private provider details" }),
+    "error",
+  );
+  assert.match(getVerificationResendMessage("success"), /If this address can receive/);
+  assert.match(getVerificationResendMessage("rate-limited"), /wait before trying again/);
+  assert.equal(
+    getVerificationResendMessage("success"),
+    getVerificationResendMessage("rate-limited"),
+  );
+  assert.equal(
+    getVerificationResendMessage("success"),
+    getVerificationResendMessage("error"),
+  );
+  assert.doesNotMatch(
+    getVerificationResendMessage("error"),
+    /private provider details/,
+  );
 });
 
 test("password recovery and reset validate inputs and use Supabase auth methods", async () => {
@@ -202,11 +299,23 @@ test("password recovery and reset validate inputs and use Supabase auth methods"
   ]);
 });
 
-test("auth callback only redirects to approved local customer paths", () => {
-  assert.equal(getSafeCustomerRedirectPath("/customer"), "/customer");
-  assert.equal(getSafeCustomerRedirectPath("/reset-password"), "/reset-password");
-  assert.equal(getSafeCustomerRedirectPath("https://attacker.example"), "/customer");
-  assert.equal(getSafeCustomerRedirectPath("//attacker.example"), "/customer");
+test("workspace redirects are local and dual-capability accounts default to customer", () => {
+  const customer = { customer: true, runner: false };
+  const runner = { customer: false, runner: true };
+  const dual = { customer: true, runner: true };
+  const none = { customer: false, runner: false };
+
+  assert.deepEqual(getAvailableWorkspacePaths(customer), ["/customer"]);
+  assert.deepEqual(getAvailableWorkspacePaths(runner), ["/runner"]);
+  assert.deepEqual(getAvailableWorkspacePaths(dual), ["/customer", "/runner"]);
+  assert.equal(getDefaultWorkspacePath(customer), "/customer");
+  assert.equal(getDefaultWorkspacePath(runner), "/runner");
+  assert.equal(getDefaultWorkspacePath(dual), "/customer");
+  assert.equal(getDefaultWorkspacePath(none), null);
+  assert.equal(getSafeAuthRedirectPath("/runner"), "/runner");
+  assert.equal(getSafeAuthRedirectPath("/reset-password"), "/reset-password");
+  assert.equal(getSafeAuthRedirectPath("https://attacker.example"), "/customer");
+  assert.equal(getSafeAuthRedirectPath("//attacker.example"), "/customer");
 });
 
 test("profile provisioning uses the authenticated ID and never trusts metadata roles", async () => {
@@ -295,27 +404,236 @@ test("unauthenticated users and non-customer roles are denied customer access", 
   assert.deepEqual(await requireCustomerUser(unauthenticated), {
     user: null,
     profile: null,
+    capabilities: { customer: false, runner: false },
+    status: "invalid_authentication",
+    code: "INVALID_ACCESS_TOKEN",
   });
   assert.equal(unauthenticated.lookups.length, 0);
 
   const runner = createProfileClient({
-    user: { id: "runner-user-id", email: "runner@example.com", user_metadata: {} },
+    user: {
+      id: "runner-user-id",
+      email: "runner@example.com",
+      email_confirmed_at: "2026-01-01T00:00:00Z",
+      user_metadata: {},
+    },
     profile: {
       id: "runner-user-id",
       email: "runner@example.com",
       full_name: null,
       role: "runner",
     },
+    runnerCapability: true,
   });
-  assert.equal((await requireCustomerUser(runner)).user, null);
+  assert.equal((await requireCustomerUser(runner)).user.id, "runner-user-id");
   assert.equal(isEmailVerified({ email_confirmed_at: "2026-01-01T00:00:00Z" }), true);
   assert.equal(isEmailVerified({ email_confirmed_at: null }), false);
   assert.equal(isCustomerRole("client"), true);
-  assert.equal(isCustomerRole("runner"), false);
+  assert.equal(isCustomerRole("runner"), true);
   assert.equal(isCustomerRole("admin"), false);
 });
 
-test("customer route proxy redirects unauthenticated users and admits customer roles only", async (t) => {
+test("capability resolution retains customer access and rejects invalid runner state", async () => {
+  const user = {
+    id: "account-user-id",
+    email: "person@example.com",
+    email_confirmed_at: "2026-01-01T00:00:00Z",
+    user_metadata: {},
+  };
+  const profile = {
+    id: user.id,
+    email: user.email,
+    full_name: "Person Example",
+    role: "client",
+  };
+  const approved = createProfileClient({
+    user,
+    profile,
+    runnerCapability: true,
+  });
+  assert.deepEqual((await getAccountAccess(approved, user)).capabilities, {
+    customer: true,
+    runner: true,
+  });
+  assert.equal((await requireWorkspaceUser(approved, "customer")).user.id, user.id);
+  assert.equal((await requireWorkspaceUser(approved, "runner")).user.id, user.id);
+
+  const pending = createProfileClient({ user, profile });
+  assert.equal((await requireWorkspaceUser(pending, "customer")).user.id, user.id);
+  assert.equal((await requireWorkspaceUser(pending, "runner")).user, null);
+
+  const verifiedButUnapprovedRunner = createProfileClient({
+    user,
+    profile: { ...profile, role: "runner" },
+  });
+  assert.deepEqual(
+    (await getAccountAccess(verifiedButUnapprovedRunner, user)).capabilities,
+    { customer: true, runner: false },
+  );
+  assert.equal(
+    (await requireWorkspaceUser(verifiedButUnapprovedRunner, "runner")).user,
+    null,
+  );
+
+  const missingProfile = createProfileClient({ user, profile: null });
+  assert.equal((await requireWorkspaceUser(missingProfile, "customer")).user, null);
+  assert.equal((await requireWorkspaceUser(missingProfile, "runner")).user, null);
+  assert.equal(missingProfile.inserts.length, 0);
+
+  const invalidRole = createProfileClient({
+    user,
+    profile: { ...profile, role: "admin" },
+    runnerCapability: true,
+  });
+  assert.deepEqual((await getAccountAccess(invalidRole, user)).capabilities, {
+    customer: false,
+    runner: false,
+  });
+  assert.deepEqual(invalidRole.rpcCalls, []);
+
+  const mismatchedProfile = createProfileClient({
+    user,
+    profile: { ...profile, id: "different-user-id" },
+    runnerCapability: true,
+  });
+  assert.deepEqual(
+    (await getAccountAccess(mismatchedProfile, user)).capabilities,
+    { customer: false, runner: false },
+  );
+  assert.deepEqual(mismatchedProfile.rpcCalls, []);
+});
+
+test("runner capability lookup failures fail closed", async () => {
+  const user = {
+    id: "account-user-id",
+    email: "person@example.com",
+    email_confirmed_at: "2026-01-01T00:00:00Z",
+    user_metadata: {},
+  };
+  const client = createProfileClient({
+    user,
+    profile: {
+      id: user.id,
+      email: user.email,
+      full_name: null,
+      role: "client",
+    },
+    runnerCapabilityError: { message: "RPC unavailable" },
+  });
+
+  assert.equal(
+    (await requireWorkspaceUser(client, "customer")).status,
+    "capability_unavailable",
+  );
+  assert.equal(
+    (await requireWorkspaceUser(client, "runner")).status,
+    "capability_unavailable",
+  );
+});
+
+test("authentication failures map to 401, 403, and 503 access states", async () => {
+  const invalid = createProfileClient({
+    user: null,
+    profile: null,
+    authError: { code: "bad_jwt", name: "AuthInvalidJwtError" },
+  });
+  assert.deepEqual(await getSignedInAccountAccess(invalid), {
+    user: null,
+    profile: null,
+    capabilities: { customer: false, runner: false },
+    status: "invalid_authentication",
+    code: "INVALID_ACCESS_TOKEN",
+  });
+
+  const providerFailure = createProfileClient({
+    user: null,
+    profile: null,
+    authError: { code: "unexpected_failure", name: "AuthUnknownError" },
+  });
+  assert.deepEqual(await getSignedInAccountAccess(providerFailure), {
+    user: null,
+    profile: null,
+    capabilities: { customer: false, runner: false },
+    status: "service_unavailable",
+    code: "AUTHENTICATION_SERVICE_UNAVAILABLE",
+  });
+
+  const missingProfile = createProfileClient({
+    user: {
+      id: "verified-user",
+      email: "person@example.com",
+      email_confirmed_at: "2026-01-01T00:00:00Z",
+      user_metadata: {},
+    },
+    profile: null,
+  });
+  assert.deepEqual(await getSignedInAccountAccess(missingProfile), {
+    user: null,
+    profile: null,
+    capabilities: { customer: false, runner: false },
+    status: "profile_missing",
+    code: "APPLICATION_PROFILE_MISSING",
+  });
+
+  const invalidRoleUser = {
+    id: "invalid-role-user",
+    email: "person@example.com",
+    email_confirmed_at: "2026-01-01T00:00:00Z",
+    user_metadata: {},
+  };
+  const invalidRole = createProfileClient({
+    user: invalidRoleUser,
+    profile: {
+      id: invalidRoleUser.id,
+      email: invalidRoleUser.email,
+      full_name: null,
+      role: "admin",
+    },
+  });
+  assert.deepEqual(await getSignedInAccountAccess(invalidRole), {
+    user: invalidRoleUser,
+    profile: {
+      id: invalidRoleUser.id,
+      email: invalidRoleUser.email,
+      full_name: null,
+      role: "admin",
+    },
+    capabilities: { customer: false, runner: false },
+    status: "access_denied",
+    code: "WORKSPACE_ACCESS_DENIED",
+  });
+});
+
+test("unverified Auth users receive no profile or workspace capabilities", async () => {
+  const user = {
+    id: "unverified-user",
+    email: "person@example.com",
+    email_confirmed_at: null,
+    user_metadata: {},
+  };
+  const client = createProfileClient({
+    user,
+    profile: {
+      id: user.id,
+      email: user.email,
+      full_name: null,
+      role: "runner",
+    },
+    runnerCapability: true,
+  });
+
+  assert.deepEqual(await getSignedInAccountAccess(client), {
+    user: null,
+    profile: null,
+    capabilities: { customer: false, runner: false },
+    status: "email_not_verified",
+    code: "EMAIL_NOT_VERIFIED",
+  });
+  assert.equal(client.lookups.length, 0);
+  assert.equal(client.rpcCalls.length, 0);
+});
+
+test("workspace proxy checks authentication and verification without role-based capability decisions", async (t) => {
   const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const originalKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://unit-test.supabase.co";
@@ -347,43 +665,91 @@ test("customer route proxy redirects unauthenticated users and admits customer r
     aud: "authenticated",
     created_at: new Date().toISOString(),
   };
-  const sessionCookie = `base64-${Buffer.from(
-    JSON.stringify({
+  const makeSessionCookie = (sessionUser) =>
+    `base64-${Buffer.from(
+      JSON.stringify({
       access_token: "unit-test-access-token",
       refresh_token: "unit-test-refresh-token",
       token_type: "bearer",
       expires_in: 3600,
       expires_at: Math.floor(Date.now() / 1000) + 3600,
-      user,
-    }),
-  ).toString("base64url")}`;
+        user: sessionUser,
+      }),
+    ).toString("base64url")}`;
 
-  const runWithRole = async (role) => {
+  const runForPath = async (path, sessionUser = user) => {
+    const fetchCalls = [];
     t.mock.method(globalThis, "fetch", async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.pathname === "/auth/v1/user") return Response.json(user);
-      if (url.pathname === "/rest/v1/profiles") {
-        return Response.json({ id: user.id, role });
-      }
+      fetchCalls.push(url.pathname);
+      if (url.pathname === "/auth/v1/user") return Response.json(sessionUser);
       assert.fail(`Unexpected auth request: ${url.pathname}`);
     });
 
-    const request = new NextRequest("https://ers.example/customer");
-    request.cookies.set("sb-unit-test-auth-token", sessionCookie);
+    const request = new NextRequest(`https://ers.example${path}`);
+    request.cookies.set(
+      "sb-unit-test-auth-token",
+      makeSessionCookie(sessionUser),
+    );
     const response = await proxy(request);
     t.mock.restoreAll();
-    return response;
+    return { response, fetchCalls };
   };
 
-  const customerResponse = await runWithRole("client");
+  const { response: customerResponse } = await runForPath("/customer");
   assert.equal(customerResponse.status, 200);
   assert.equal(customerResponse.headers.get("x-middleware-next"), "1");
 
-  const runnerResponse = await runWithRole("runner");
-  assert.equal(runnerResponse.status, 307);
+  const runnerAccount = {
+    ...user,
+    user_metadata: { role: "runner" },
+  };
+  const { response: runnerResponse, fetchCalls } = await runForPath(
+    "/runner",
+    runnerAccount,
+  );
+  assert.equal(runnerResponse.status, 200);
+  assert.equal(runnerResponse.headers.get("x-middleware-next"), "1");
+  assert.deepEqual(fetchCalls, ["/auth/v1/user"]);
+
+  const { response: verificationResult } = await runForPath(
+    "/verify-email?verified=1&next=/runner",
+  );
+  assert.equal(verificationResult.status, 200);
+  assert.equal(verificationResult.headers.get("x-middleware-next"), "1");
+
+  const { response: alreadyVerified } = await runForPath("/verify-email");
+  assert.equal(alreadyVerified.status, 307);
   assert.equal(
-    new URL(runnerResponse.headers.get("location")).searchParams.get("error"),
-    "role",
+    new URL(alreadyVerified.headers.get("location")).pathname,
+    "/workspace",
+  );
+
+  const unauthenticatedRunner = await proxy(
+    new NextRequest("https://ers.example/runner"),
+  );
+  assert.equal(unauthenticatedRunner.status, 307);
+  assert.equal(
+    new URL(unauthenticatedRunner.headers.get("location")).searchParams.get("next"),
+    "/runner",
+  );
+
+  const unverifiedUser = {
+    ...user,
+    email_confirmed_at: null,
+  };
+  const { response: unverifiedResponse } = await runForPath(
+    "/runner",
+    unverifiedUser,
+  );
+  assert.equal(unverifiedResponse.status, 307);
+  assert.equal(
+    new URL(unverifiedResponse.headers.get("location")).pathname,
+    "/verify-email",
+  );
+  assert.equal(
+    new URL(unverifiedResponse.headers.get("location")).searchParams.get("next"),
+    "/runner",
   );
 });
 

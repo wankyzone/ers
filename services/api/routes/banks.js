@@ -1,36 +1,33 @@
 import express from 'express';
+import { authenticate } from '../modules/protect/authenticate.js';
 
 const router = express.Router();
 
-router.get('/', async (_req, res) => {
+router.get('/', authenticate, async (_req, res) => {
   return res.json([]);
 });
 
-router.post('/', async (req, res) => {
-  return res.status(201).json({
-    success: true,
-    message: 'Placeholder bank account created',
-    data: {
-      id: 'placeholder-bank',
-      ...req.body,
-      is_default: false,
-    },
+router.post('/', authenticate, async (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    code: 'BANK_ACCOUNT_NOT_AVAILABLE',
+    message: 'Bank account management is not available.',
   });
 });
 
-router.patch('/:id/default', async (req, res) => {
-  return res.json({
-    success: true,
-    message: 'Placeholder default bank updated',
-    id: req.params.id,
+router.patch('/:id/default', authenticate, async (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    code: 'BANK_ACCOUNT_NOT_AVAILABLE',
+    message: 'Bank account management is not available.',
   });
 });
 
-router.delete('/:id', async (req, res) => {
-  return res.json({
-    success: true,
-    message: 'Placeholder bank account deleted',
-    id: req.params.id,
+router.delete('/:id', authenticate, async (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    code: 'BANK_ACCOUNT_NOT_AVAILABLE',
+    message: 'Bank account management is not available.',
   });
 });
 

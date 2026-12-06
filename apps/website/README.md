@@ -13,7 +13,28 @@ pnpm --filter @ers/website build
 pnpm --filter @ers/website lint
 pnpm --filter @ers/website typecheck
 pnpm --filter @ers/website test
+pnpm --filter @ers/website test:e2e
 ```
+
+## Local browser E2E tests
+
+Install the Playwright Chromium browser once with
+`pnpm --filter @ers/website exec playwright install chromium`. Docker must be
+available. Run `pnpm --filter @ers/website test:e2e` to create a disposable
+Supabase project using a temporary configuration, apply the repository
+migrations, enable email confirmations, start the website with local-only
+credentials, run the browser tests, and stop the project with its data volumes
+removed. The shared `supabase/config.toml` is not changed.
+
+The test runner captures Supabase CLI output, uses the temporary project's
+loopback API URL and keys, and creates only `example.test` accounts. It copies
+the website to a temporary directory without `.env` files, including
+`apps/website/.env.local`. Inbucket mail, verification links, passwords, and
+cookies are not printed or saved as Playwright artifacts. No real email is
+sent. If the run is forcibly terminated before cleanup, stop only its
+`ers-e2e-*` Supabase project with
+`pnpm exec supabase stop --project-id <project-id> --no-backup`; do not use
+`--all`.
 
 For a monorepo deployment, use `apps/website` as the Vercel Root Directory,
 install from the repository root with `pnpm install --frozen-lockfile`, and
@@ -82,8 +103,11 @@ The public waitlist page is disabled and the public submission endpoint returns 
 The waitlist administration, referral, email, and database migration artifacts remain for
 controlled review. Customer signup, sign-in, email verification, password recovery, a protected
 profile dashboard, and a freeform errand creation form are implemented, subject to the required
-Supabase configuration, approved database migrations, and `ERS_API_BASE_URL`. Runner application
-web journeys are not implemented here.
+Supabase configuration, approved database migrations, and `ERS_API_BASE_URL`. Customer and Runner
+workspace layouts revalidate verified account capabilities server-side; `/workspace` routes an
+authorized account or renders a distinct access, profile, or service-unavailable state. Runner
+workspace access requires the approved-runner capability; runner application and onboarding web
+journeys are not implemented here.
 
 Preview environments must use an isolated non-production Supabase project. Never configure
 Preview to write to Production Supabase.

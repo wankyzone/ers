@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireWorkspaceUser } from "../../lib/customer-profile";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
+import { getWorkspaceLayoutDecision } from "../../lib/workspace-page-access";
 import WorkspaceSwitcher from "../components/workspace-switcher";
 import CustomerSignOut from "./sign-out";
 import CustomerSectionNavigation from "./section-navigation";
@@ -12,14 +13,10 @@ export default async function CustomerLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const supabase = await createSupabaseServerClient();
-  const { user, capabilities } = await requireWorkspaceUser(
-    supabase,
-    "customer",
-  );
-  if (!user) {
-    if (capabilities.runner) redirect("/runner");
-    redirect("/workspace?error=access");
-  }
+  const access = await requireWorkspaceUser(supabase, "customer");
+  const decision = getWorkspaceLayoutDecision(access, "customer");
+  if (decision.kind === "redirect") redirect(decision.destination);
+  const { user, capabilities } = decision.access;
 
   return (
     <div className="min-h-screen bg-[#080d0a] text-white">

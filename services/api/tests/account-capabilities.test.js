@@ -65,6 +65,40 @@ test("customer role is retained while runner capability requires verified provis
   );
 });
 
+test("runner capability fails closed for missing, inconsistent, unverified, pending, or rejected records", () => {
+  const verifiedProfile = {
+    id: "runner-1",
+    role: "client",
+    verified: true,
+  };
+  const validRunner = { id: "runner-1" };
+
+  for (const [profile, runnerRecord, kycRecord] of [
+    [null, validRunner, { status: "approved" }],
+    [{ ...verifiedProfile, role: "admin" }, validRunner, { status: "approved" }],
+    [{ ...verifiedProfile, verified: false }, validRunner, { status: "approved" }],
+    [verifiedProfile, null, { status: "approved" }],
+    [verifiedProfile, { id: "another-user" }, { status: "approved" }],
+    [verifiedProfile, validRunner, null],
+    [verifiedProfile, validRunner, { status: "pending" }],
+    [verifiedProfile, validRunner, { status: "rejected" }],
+  ]) {
+    const capabilities = resolveAccountCapabilities(
+      profile,
+      runnerRecord,
+      kycRecord,
+    );
+    assert.equal(capabilities.runner, false);
+  }
+
+  assert.deepEqual(
+    resolveAccountCapabilities(verifiedProfile, validRunner, {
+      status: "approved",
+    }),
+    { customer: true, runner: true },
+  );
+});
+
 test("customer authorization remains available to approved runners, runner authorization fails closed", () => {
   const pending = { id: "pending", role: "client", capabilities: { customer: true, runner: false } };
   const rejected = { id: "rejected", role: "client", capabilities: { customer: true, runner: false } };
