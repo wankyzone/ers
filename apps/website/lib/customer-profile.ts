@@ -8,7 +8,7 @@ export type CustomerProfile = {
 };
 
 export function isCustomerRole(role: string | null | undefined) {
-  return role === "client";
+  return role === "client" || role === "runner";
 }
 
 export function isEmailVerified(
@@ -16,6 +16,25 @@ export function isEmailVerified(
 ) {
   return Boolean(user?.email_confirmed_at);
 }
+
+export type AccountCapabilities = {
+  customer: boolean;
+  runner: boolean;
+};
+
+export type AccountAccessStatus =
+  | "authenticated"
+  | "invalid_authentication"
+  | "email_not_verified"
+  | "profile_missing"
+  | "service_unavailable";
+
+export type Workspace = "customer" | "runner";
+
+const NO_CAPABILITIES: AccountCapabilities = {
+  customer: false,
+  runner: false,
+};
 
 export async function getCustomerProfile(
   supabase: SupabaseClient,
@@ -29,6 +48,135 @@ export async function getCustomerProfile(
 
   if (error) throw new Error("Unable to retrieve customer profile.");
   return profile as CustomerProfile | null;
+}
+
+export async function getAccountAccess(
+  supabase: SupabaseClient,
+  user: User,
+) {
+  const profile = await getCustomerProfile(supabase, user);
+  if (
+    !profile ||
+    profile.id !== user.id ||
+    !isCustomerRole(profile.role)
+  ) {
+    return { profile, capabilities: NO_CAPABILITIES };
+  }
+
+  const { data: runnerCapability, error } = await supabase.rpc(
+    "current_user_has_approved_runner_capability",
+  );
+  if (error || typeof runnerCapability !== "boolean") {
+    throw new Error("Unable to resolve account capabilities.");
+  }
+
+  return {
+    profile,
+    capabilities: {
+      customer: true,
+      runner: runnerCapability,
+    },
+  };
+}
+
+export async function getSignedInAccountAccess(supabase: SupabaseClient) {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) {
+    const invalidCodes = new Set([
+      "bad_jwt",
+      "invalid_jwt",
+      "session_expired",
+      "session_not_found",
+      "token_expired",
+      "user_not_found",
+    ]);
+    const invalidNames = new Set([
+      "AuthInvalidJwtError",
+      "AuthSessionMissingError",
+    ]);
+    const invalid =
+      invalidCodes.has(String(error.code)) ||
+      invalidNames.has(String(error.name));
+
+    return {
+      user: null,
+      profile: null,
+      capabilities: NO_CAPABILITIES,
+      status: invalid ? "invalid_authentication" : "service_unavailable",
+      code: invalid ? "INVALID_ACCESS_TOKEN" : "AUTHENTICATION_SERVICE_UNAVAILABLE",
+    };
+  }
+
+  if (!data.user) {
+    return {
+      user: null,
+      profile: null,
+      capabilities: NO_CAPABILITIES,
+      status: "invalid_authentication",
+      code: "INVALID_ACCESS_TOKEN",
+    };
+  }
+
+  if (!isEmailVerified(data.user)) {
+    return {
+      user: null,
+      profile: null,
+      capabilities: NO_CAPABILITIES,
+      status: "email_not_verified",
+      code: "EMAIL_NOT_VERIFIED",
+    };
+  }
+
+  try {
+    const { profile, capabilities } = await getAccountAccess(
+      supabase,
+      data.user,
+    );
+    if (!profile) {
+      return {
+        user: null,
+        profile: null,
+        capabilities: NO_CAPABILITIES,
+        status: "profile_missing",
+        code: "APPLICATION_PROFILE_MISSING",
+      };
+    }
+    if (!isCustomerRole(profile.role)) {
+      return {
+        user: null,
+        profile: null,
+        capabilities: NO_CAPABILITIES,
+        status: "profile_missing",
+        code: "APPLICATION_PROFILE_MISSING",
+      };
+    }
+    return {
+      user: data.user,
+      profile,
+      capabilities,
+      status: "authenticated",
+      code: null,
+    };
+  } catch {
+    return {
+      user: null,
+      profile: null,
+      capabilities: NO_CAPABILITIES,
+      status: "service_unavailable",
+      code: "AUTHENTICATION_SERVICE_UNAVAILABLE",
+    };
+  }
+}
+
+export async function requireWorkspaceUser(
+  supabase: SupabaseClient,
+  workspace: Workspace,
+) {
+  const access = await getSignedInAccountAccess(supabase);
+  if (!access.user || !access.capabilities[workspace]) {
+    return { ...access, user: null };
+  }
+  return access;
 }
 
 export async function updateCustomerProfileName(
@@ -71,15 +219,5 @@ export async function ensureCustomerProfile(
 }
 
 export async function requireCustomerUser(supabase: SupabaseClient) {
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user || !isEmailVerified(data.user)) {
-    return { user: null, profile: null };
-  }
-
-  const profile = await getCustomerProfile(supabase, data.user);
-  if (!profile || !isCustomerRole(profile.role)) {
-    return { user: null, profile };
-  }
-
-  return { user: data.user, profile };
+  return requireWorkspaceUser(supabase, "customer");
 }
