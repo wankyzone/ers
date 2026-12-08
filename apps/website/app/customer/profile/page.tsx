@@ -2,10 +2,12 @@ import { requireCustomerUser } from "../../../lib/customer-profile";
 import { createSupabaseServerClient } from "../../../lib/supabase/server";
 import CustomerPageHeader from "../page-header";
 import ProfileForm from "../profile-form";
+import ProfileSettings from "../profile-settings";
+import RunnerApplicationPreview from "../runner-application-preview";
 
 export default async function CustomerProfilePage() {
   const supabase = await createSupabaseServerClient();
-  const { user, profile } = await requireCustomerUser(supabase);
+  const { user, profile, capabilities } = await requireCustomerUser(supabase);
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-14 pt-8 sm:px-6 sm:pb-20 sm:pt-10">
@@ -25,6 +27,11 @@ export default async function CustomerProfilePage() {
         </div>
         <ProfileForm initialName={profile?.full_name ?? ""} />
       </section>
+      <ProfileSettings />
+      <RunnerApplicationPreview
+        initialName={profile?.full_name ?? ""}
+        hasRunnerAccess={capabilities.runner}
+      />
     </main>
   );
 }

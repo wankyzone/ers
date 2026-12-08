@@ -6,6 +6,7 @@ import {
 } from "../../../lib/customer-dashboard-data";
 import CustomerPageHeader from "../page-header";
 import WalletSummary from "../wallet-summary";
+import WalletFundingPreview from "../wallet-funding-preview";
 
 const walletState: CustomerDashboardState<CustomerWalletSummary> = {
   status: "ready",
@@ -22,8 +23,9 @@ export default function CustomerWalletPage() {
       <div className="max-w-3xl">
         <WalletSummary state={walletState} />
         <p className="mt-4 rounded-2xl border border-white/10 bg-[#111a15] p-4 text-sm leading-6 text-white/55">
-          {CUSTOMER_DASHBOARD_SAMPLE_NOTICE} No live balance or funding actions are connected.
+          {CUSTOMER_DASHBOARD_SAMPLE_NOTICE} No live balance is connected.
         </p>
+        <WalletFundingPreview />
       </div>
     </main>
   );

@@ -5,6 +5,7 @@ import { requireWorkspaceUser } from "../../lib/customer-profile";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
 import { getWorkspaceLayoutDecision } from "../../lib/workspace-page-access";
 import CustomerSignOut from "../customer/sign-out";
+import RunnerSectionNavigation from "./section-navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ export default async function RunnerLayout({
           </div>
         </nav>
       </header>
+      <RunnerSectionNavigation />
       {children}
     </div>
   );

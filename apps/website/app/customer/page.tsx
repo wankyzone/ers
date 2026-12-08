@@ -17,6 +17,7 @@ import {
   type CustomerWalletSummary,
   type RecentCustomerErrand,
 } from "../../lib/customer-dashboard-data";
+import ErrandActivityOverview from "./errand-activity-overview";
 import RecentErrands from "./recent-errands";
 import WalletSummary from "./wallet-summary";
 
@@ -88,6 +89,8 @@ export default async function CustomerDashboardPage() {
           </Link>
         </div>
       </section>
+
+      <ErrandActivityOverview errands={RECENT_CUSTOMER_ERRANDS_FIXTURE} />
 
       <div className="mt-7 grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
         <WalletSummary state={walletState} />
