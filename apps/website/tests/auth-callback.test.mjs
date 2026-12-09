@@ -25,6 +25,8 @@ function createDependencies({
   getUserError = null,
   profileLookupError = null,
   runnerCapabilityError = null,
+  runnerCapabilityData = capabilities.runner,
+  runnerCapabilityThrows = false,
   callbackUser = user,
 } = {}) {
   const calls = [];
@@ -66,7 +68,8 @@ function createDependencies({
     },
     async rpc(name) {
       calls.push(["rpc", name]);
-      return { data: capabilities.runner, error: runnerCapabilityError };
+      if (runnerCapabilityThrows) throw new Error("private RPC request failure");
+      return { data: runnerCapabilityData, error: runnerCapabilityError };
     },
   };
 
@@ -124,7 +127,7 @@ test("customer profile provisioning failure redirects to a controlled profile er
   assert.doesNotMatch(redirect.href, /private provisioning details/);
 });
 
-test("runner capability RPC failure is distinct from profile retrieval failure", async () => {
+test("runner capability RPC failure falls back to the customer workspace", async () => {
   const { dependencies, calls } = createDependencies({
     runnerCapabilityError: { message: "private RPC function internals" },
   });
@@ -136,8 +139,9 @@ test("runner capability RPC failure is distinct from profile retrieval failure",
   );
   const redirect = location(response);
 
-  assert.equal(redirect.pathname, "/login");
-  assert.equal(redirect.searchParams.get("error"), "access");
+  assert.equal(redirect.pathname, "/verify-email");
+  assert.equal(redirect.searchParams.get("verified"), "1");
+  assert.equal(redirect.searchParams.get("next"), "/customer");
   assert.doesNotMatch(redirect.href, /private RPC function internals/);
   assert.equal(calls.some(([name]) => name === "maybeSingle"), true);
   assert.equal(
@@ -148,6 +152,26 @@ test("runner capability RPC failure is distinct from profile retrieval failure",
     ),
     true,
   );
+});
+
+test("malformed and rejected runner capability responses fall back to customer access", async () => {
+  for (const options of [
+    { runnerCapabilityData: "true" },
+    { runnerCapabilityThrows: true },
+  ]) {
+    const { dependencies } = createDependencies(options);
+    dependencies.getAccountAccess = getAccountAccess;
+
+    const response = await handleAuthCallback(
+      createRequest("code=valid-code&next=%2Frunner"),
+      dependencies,
+    );
+    const redirect = location(response);
+
+    assert.equal(redirect.pathname, "/verify-email");
+    assert.equal(redirect.searchParams.get("next"), "/customer");
+    assert.doesNotMatch(redirect.href, /private RPC request failure/);
+  }
 });
 
 test("session exchange exceptions redirect to a controlled verification error", async () => {

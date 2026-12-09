@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   getWorkspaceLayoutDecision,
@@ -76,6 +77,18 @@ test("customer-only accounts redirect to the customer workspace", async () => {
   });
 
   assert.deepEqual(await resolveWorkspacePageAccess(dependencies), {
+    kind: "redirect",
+    destination: "/customer",
+  });
+});
+
+test("customer access remains available and becomes the default when runner verification is unavailable", async () => {
+  const { dependencies } = createDependencies({
+    capabilities: { customer: true, runner: false },
+    status: "capability_unavailable",
+  });
+
+  assert.deepEqual(await resolveWorkspacePageAccess(dependencies, "capability"), {
     kind: "redirect",
     destination: "/customer",
   });
@@ -198,6 +211,48 @@ test("layout decisions preserve distinct authentication and service failures", (
     ),
     { kind: "redirect", destination: "/workspace?error=unavailable" },
   );
+});
+
+test("degraded runner verification allows only the customer workspace", () => {
+  const user = { id: "workspace-user" };
+  const degraded = {
+    user,
+    profile: { id: user.id },
+    capabilities: { customer: true, runner: false },
+    status: "capability_unavailable",
+    code: "CAPABILITY_SERVICE_UNAVAILABLE",
+  };
+
+  assert.equal(getWorkspaceLayoutDecision(degraded, "customer").kind, "allow");
+  assert.deepEqual(getWorkspaceLayoutDecision(degraded, "runner"), {
+    kind: "redirect",
+    destination: "/workspace?error=capability",
+  });
+});
+
+test("customer layout warns only when runner capability verification is unavailable", async () => {
+  const layout = await readFile(
+    new URL("../app/customer/layout.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    layout,
+    /decision\.access\.status === "capability_unavailable"[\s\S]*?role="status"[\s\S]*?Runner access could not be verified/,
+  );
+  assert.match(layout, /Your customer workspace remains available/);
+});
+
+test("runner layout gates every nested runner route through the runner capability decision", async () => {
+  const layout = await readFile(
+    new URL("../app/runner/layout.tsx", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(layout, /requireWorkspaceUser\(supabase, "runner"\)/);
+  assert.match(layout, /getWorkspaceLayoutDecision\(access, "runner"\)/);
+  assert.match(layout, /if \(decision\.kind === "redirect"\) redirect\(decision\.destination\)/);
+  assert.match(layout, /<RunnerSectionNavigation \/>[\s\S]*?\{children\}/);
 });
 
 test("capability service failures produce a temporary error without an access denial", async () => {

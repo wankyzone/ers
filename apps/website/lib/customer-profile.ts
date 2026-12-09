@@ -33,6 +33,12 @@ export type AccountAccessStatus =
 
 export type Workspace = "customer" | "runner";
 
+type AccountAccessResolution = {
+  profile: CustomerProfile | null;
+  capabilities: AccountCapabilities;
+  runnerCapabilityUnavailable: boolean;
+};
+
 const NO_CAPABILITIES: AccountCapabilities = {
   customer: false,
   runner: false,
@@ -76,32 +82,36 @@ export async function getCustomerProfile(
   return profile as CustomerProfile | null;
 }
 
-class CapabilityResolutionError extends Error {}
-
 export async function getAccountAccess(
   supabase: SupabaseClient,
   user: User,
-) {
+): Promise<AccountAccessResolution> {
   const profile = await getCustomerProfile(supabase, user);
   if (
     !profile ||
     profile.id !== user.id ||
     !isCustomerRole(profile.role)
   ) {
-    return { profile, capabilities: NO_CAPABILITIES };
+    return {
+      profile,
+      capabilities: NO_CAPABILITIES,
+      runnerCapabilityUnavailable: false,
+    };
   }
 
-  let runnerCapability: boolean;
+  let runnerCapability = false;
+  let runnerCapabilityUnavailable = false;
   try {
     const { data, error } = await supabase.rpc(
       "current_user_has_approved_runner_capability",
     );
     if (error || typeof data !== "boolean") {
-      throw new CapabilityResolutionError();
+      runnerCapabilityUnavailable = true;
+    } else {
+      runnerCapability = data;
     }
-    runnerCapability = data;
   } catch {
-    throw new CapabilityResolutionError();
+    runnerCapabilityUnavailable = true;
   }
 
   return {
@@ -110,6 +120,7 @@ export async function getAccountAccess(
       customer: true,
       runner: runnerCapability,
     },
+    runnerCapabilityUnavailable,
   };
 }
 
@@ -158,10 +169,11 @@ export async function getSignedInAccountAccess(
   }
 
   try {
-    const { profile, capabilities } = await getAccountAccess(
-      supabase,
-      data.user,
-    );
+    const {
+      profile,
+      capabilities,
+      runnerCapabilityUnavailable,
+    } = await getAccountAccess(supabase, data.user);
     if (!profile) {
       return {
         user: null,
@@ -180,6 +192,15 @@ export async function getSignedInAccountAccess(
         code: "WORKSPACE_ACCESS_DENIED",
       };
     }
+    if (runnerCapabilityUnavailable) {
+      return {
+        user: data.user,
+        profile,
+        capabilities,
+        status: "capability_unavailable",
+        code: "CAPABILITY_SERVICE_UNAVAILABLE",
+      };
+    }
     return {
       user: data.user,
       profile,
@@ -187,16 +208,7 @@ export async function getSignedInAccountAccess(
       status: "authenticated",
       code: null,
     };
-  } catch (error) {
-    if (error instanceof CapabilityResolutionError) {
-      return {
-        user: null,
-        profile: null,
-        capabilities: NO_CAPABILITIES,
-        status: "capability_unavailable",
-        code: "CAPABILITY_SERVICE_UNAVAILABLE",
-      };
-    }
+  } catch {
     return {
       user: null,
       profile: null,

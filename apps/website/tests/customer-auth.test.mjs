@@ -34,6 +34,7 @@ import {
   requireWorkspaceUser,
   updateCustomerProfileName,
 } from "../lib/customer-profile.ts";
+import { getWorkspaceLayoutDecision } from "../lib/workspace-page-access.ts";
 import { proxy } from "../proxy.ts";
 import { NextRequest } from "next/server.js";
 
@@ -42,6 +43,7 @@ function createProfileClient({
   profile,
   runnerCapability = false,
   runnerCapabilityError = null,
+  runnerCapabilityThrows = false,
   authError = null,
   omitAuthUser = false,
 }) {
@@ -93,6 +95,7 @@ function createProfileClient({
     },
     async rpc(name) {
       rpcCalls.push(name);
+      if (runnerCapabilityThrows) throw new Error("RPC request rejected");
       return { data: runnerCapability, error: runnerCapabilityError };
     },
     from(table) {
@@ -503,7 +506,7 @@ test("capability resolution retains customer access and rejects invalid runner s
   assert.deepEqual(mismatchedProfile.rpcCalls, []);
 });
 
-test("runner capability lookup failures fail closed", async () => {
+test("runner capability lookup failures preserve customer access and fail closed for runners", async () => {
   const user = {
     id: "account-user-id",
     email: "person@example.com",
@@ -521,14 +524,83 @@ test("runner capability lookup failures fail closed", async () => {
     runnerCapabilityError: { message: "RPC unavailable" },
   });
 
+  const access = await getSignedInAccountAccess(client);
+  assert.equal(access.user.id, user.id);
+  assert.equal(access.status, "capability_unavailable");
+  assert.deepEqual(access.capabilities, { customer: true, runner: false });
+
+  const customer = await requireWorkspaceUser(client, "customer");
+  assert.equal(customer.user.id, user.id);
+  assert.equal(customer.status, "capability_unavailable");
+
+  const runner = await requireWorkspaceUser(client, "runner");
+  assert.equal(runner.user, null);
+  assert.equal(runner.capabilities.runner, false);
+  assert.equal(runner.status, "capability_unavailable");
+});
+
+test("malformed and rejected runner RPC responses never grant runner capability", async () => {
+  const user = {
+    id: "account-user-id",
+    email: "person@example.com",
+    email_confirmed_at: "2026-01-01T00:00:00Z",
+    user_metadata: {},
+  };
+  const profile = {
+    id: user.id,
+    email: user.email,
+    full_name: null,
+    role: "client",
+  };
+
+  for (const client of [
+    createProfileClient({ user, profile, runnerCapability: "true" }),
+    createProfileClient({ user, profile, runnerCapabilityThrows: true }),
+  ]) {
+    const access = await getSignedInAccountAccess(client);
+    assert.equal(access.status, "capability_unavailable");
+    assert.deepEqual(access.capabilities, { customer: true, runner: false });
+    assert.equal((await requireWorkspaceUser(client, "runner")).user, null);
+  }
+});
+
+test("successful runner RPC results drive workspace layouts and available workspace links", async () => {
+  const user = {
+    id: "account-user-id",
+    email: "person@example.com",
+    email_confirmed_at: "2026-01-01T00:00:00Z",
+    user_metadata: {},
+  };
+  const profile = {
+    id: user.id,
+    email: user.email,
+    full_name: null,
+    role: "client",
+  };
+
+  const customerOnly = createProfileClient({ user, profile });
+  const customerAccess = await getSignedInAccountAccess(customerOnly);
+  assert.equal(customerAccess.status, "authenticated");
+  assert.deepEqual(getAvailableWorkspacePaths(customerAccess.capabilities), [
+    "/customer",
+  ]);
   assert.equal(
-    (await requireWorkspaceUser(client, "customer")).status,
-    "capability_unavailable",
+    getWorkspaceLayoutDecision(customerAccess, "runner").kind,
+    "redirect",
   );
-  assert.equal(
-    (await requireWorkspaceUser(client, "runner")).status,
-    "capability_unavailable",
-  );
+
+  const approvedRunner = createProfileClient({
+    user,
+    profile,
+    runnerCapability: true,
+  });
+  const dualAccess = await getSignedInAccountAccess(approvedRunner);
+  assert.equal(dualAccess.status, "authenticated");
+  assert.deepEqual(getAvailableWorkspacePaths(dualAccess.capabilities), [
+    "/customer",
+    "/runner",
+  ]);
+  assert.equal(getWorkspaceLayoutDecision(dualAccess, "runner").kind, "allow");
 });
 
 test("authentication failures map to 401, 403, and 503 access states", async () => {

@@ -43,6 +43,22 @@ test("customer-only capability returns the customer workspace", async () => {
   });
 });
 
+test("runner verification outage still returns customer access without runner access", async () => {
+  const dependencies = createDependencies({
+    capabilities: { customer: true, runner: false },
+    status: "capability_unavailable",
+  });
+
+  await assertResponse(
+    await getWorkspaceAccessResponse(dependencies),
+    200,
+    {
+      workspaces: ["/customer"],
+      defaultWorkspace: "/customer",
+    },
+  );
+});
+
 test("dual capability returns both workspaces and defaults to customer", async () => {
   const response = await getWorkspaceAccessResponse(
     createDependencies({

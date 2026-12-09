@@ -37,6 +37,15 @@ export default async function CustomerLayout({
           </div>
         </nav>
       </header>
+      {decision.access.status === "capability_unavailable" && (
+        <p
+          role="status"
+          className="mx-auto mt-4 max-w-6xl px-4 text-sm text-amber-200 sm:px-6"
+        >
+          Runner access could not be verified and is temporarily unavailable.
+          Your customer workspace remains available; please try again later.
+        </p>
+      )}
       <CustomerSectionNavigation />
       {children}
     </div>

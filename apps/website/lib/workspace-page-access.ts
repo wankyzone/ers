@@ -44,6 +44,9 @@ export function getWorkspacePageAccessState(
     case "service_unavailable":
       return { kind: "temporary-error" };
     case "capability_unavailable":
+      if (access.user && access.capabilities.customer) {
+        return { kind: "redirect", destination: "/customer" };
+      }
       return { kind: "capability-unavailable" };
     case "access_denied":
       return { kind: "no-access", requestedError: requestedError === "access" };
@@ -70,6 +73,13 @@ export function getWorkspaceLayoutDecision(
     case "service_unavailable":
       return { kind: "redirect", destination: "/workspace?error=unavailable" };
     case "capability_unavailable":
+      if (
+        workspace === "customer" &&
+        access.user &&
+        access.capabilities.customer
+      ) {
+        return { kind: "allow", access: { ...access, user: access.user } };
+      }
       return { kind: "redirect", destination: "/workspace?error=capability" };
     case "access_denied":
       return { kind: "redirect", destination: "/workspace?error=access" };
