@@ -4,6 +4,10 @@ import type { AccountCapabilities } from "./customer-profile";
 type AuthClient = SupabaseClient["auth"];
 
 export type WorkspacePath = "/customer" | "/runner";
+export type AuthRedirectPath =
+  | WorkspacePath
+  | "/runner/apply"
+  | "/reset-password";
 
 export const PENDING_VERIFICATION_EMAIL_KEY = "ers.pendingVerificationEmail";
 
@@ -24,12 +28,34 @@ export function getDefaultWorkspacePath(
   return null;
 }
 
-export function getSafeAuthRedirectPath(value: string | null) {
+export function getSafeAuthRedirectPath(
+  value: string | null,
+): AuthRedirectPath {
   return value === "/customer" ||
     value === "/runner" ||
+    value === "/runner/apply" ||
     value === "/reset-password"
     ? value
     : "/customer";
+}
+
+export function getWorkspaceRedirectPath(
+  requestedPath: AuthRedirectPath | null,
+  workspaces: readonly WorkspacePath[],
+  defaultWorkspace: WorkspacePath | null,
+): WorkspacePath | "/runner/apply" | null {
+  if (requestedPath === "/runner/apply") {
+    if (workspaces.includes("/runner")) return "/runner";
+    if (workspaces.includes("/customer")) return "/runner/apply";
+    return null;
+  }
+  if (requestedPath === "/runner") {
+    return workspaces.includes("/runner") ? "/runner" : defaultWorkspace;
+  }
+  if (requestedPath === "/customer") {
+    return workspaces.includes("/customer") ? "/customer" : defaultWorkspace;
+  }
+  return defaultWorkspace;
 }
 
 export async function signUpCustomer(

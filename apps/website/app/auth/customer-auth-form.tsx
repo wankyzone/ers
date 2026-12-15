@@ -6,6 +6,8 @@ import { useState, type FormEvent } from "react";
 import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
 import {
   getLoginErrorMessage,
+  getSafeAuthRedirectPath,
+  getWorkspaceRedirectPath,
   isEmailConfirmationRequired,
   PENDING_VERIFICATION_EMAIL_KEY,
   getSignupOutcome,
@@ -39,9 +41,11 @@ function rememberVerificationEmail(email: string) {
 export default function CustomerAuthForm({
   mode,
   initialMessage,
+  nextPath,
 }: {
   mode: AuthMode;
   initialMessage?: string;
+  nextPath?: string;
 }) {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
@@ -51,6 +55,9 @@ export default function CustomerAuthForm({
   const [error, setError] = useState("");
   const [message, setMessage] = useState(initialMessage ?? "");
   const [loading, setLoading] = useState(false);
+  const requestedPath = nextPath
+    ? getSafeAuthRedirectPath(nextPath)
+    : undefined;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -86,7 +93,11 @@ export default function CustomerAuthForm({
             email: normalizedEmail,
             password,
             fullName: fullName.trim(),
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            emailRedirectTo: `${window.location.origin}/auth/callback${
+              requestedPath
+                ? `?next=${encodeURIComponent(requestedPath)}`
+                : ""
+            }`,
           },
         );
         const outcome = getSignupOutcome(
@@ -111,13 +122,21 @@ export default function CustomerAuthForm({
             );
             return;
           }
-          router.replace("/customer");
+          router.replace(
+            requestedPath === "/runner/apply"
+              ? "/runner/apply"
+              : "/customer",
+          );
           router.refresh();
           return;
         }
 
         rememberVerificationEmail(normalizedEmail);
-        router.replace("/verify-email");
+        router.replace(
+          requestedPath
+            ? `/verify-email?next=${encodeURIComponent(requestedPath)}`
+            : "/verify-email",
+        );
         router.refresh();
         return;
       }
@@ -169,13 +188,28 @@ export default function CustomerAuthForm({
           !workspaceResult ||
           typeof workspaceResult !== "object" ||
           !("defaultWorkspace" in workspaceResult) ||
+          !("workspaces" in workspaceResult) ||
+          !Array.isArray(workspaceResult.workspaces) ||
           (workspaceResult.defaultWorkspace !== "/customer" &&
             workspaceResult.defaultWorkspace !== "/runner")
         ) {
           setError("We couldn't verify your account access. Please try again.");
           return;
         }
-        router.replace(workspaceResult.defaultWorkspace);
+        const workspaces = workspaceResult.workspaces.filter(
+          (workspace): workspace is "/customer" | "/runner" =>
+            workspace === "/customer" || workspace === "/runner",
+        );
+        const destination = getWorkspaceRedirectPath(
+          requestedPath ?? null,
+          workspaces,
+          workspaceResult.defaultWorkspace,
+        );
+        if (!destination) {
+          setError("We couldn't verify your account access. Please try again.");
+          return;
+        }
+        router.replace(destination);
         router.refresh();
         return;
       }

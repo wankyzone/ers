@@ -34,7 +34,7 @@ export default function CTA() {
               Learn about the runner experience and the work available through ERS.
             </p>
             <Link
-              href="/for-runners"
+              href="/become-a-runner"
               className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#66e38f]"
             >
               Explore the runner experience <ArrowRight size={16} />

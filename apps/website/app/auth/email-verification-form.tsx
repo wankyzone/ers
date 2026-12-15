@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   getVerificationResendMessage,
   getVerificationResendState,
+  getSafeAuthRedirectPath,
   PENDING_VERIFICATION_EMAIL_KEY,
   resendCustomerVerification,
 } from "../../lib/customer-auth";
@@ -25,7 +26,11 @@ function readPendingEmail() {
   }
 }
 
-export default function EmailVerificationForm() {
+export default function EmailVerificationForm({
+  nextPath,
+}: {
+  nextPath?: string;
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [authenticatedEmail, setAuthenticatedEmail] = useState<string | null>(
@@ -34,6 +39,9 @@ export default function EmailVerificationForm() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const requestedPath = nextPath
+    ? getSafeAuthRedirectPath(nextPath)
+    : undefined;
 
   useEffect(() => {
     let active = true;
@@ -50,7 +58,7 @@ export default function EmailVerificationForm() {
         if (!active) return;
         if (data.user?.email) {
           if (isEmailVerified(data.user)) {
-            router.replace("/workspace");
+            router.replace(requestedPath ?? "/workspace");
             return;
           }
           setAuthenticatedEmail(data.user.email);
@@ -66,7 +74,7 @@ export default function EmailVerificationForm() {
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, requestedPath]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -103,7 +111,11 @@ export default function EmailVerificationForm() {
       const { error: resendError } = await resendCustomerVerification(
         supabase.auth,
         recipientEmail,
-        `${window.location.origin}/auth/callback`,
+        `${window.location.origin}/auth/callback${
+          requestedPath
+            ? `?next=${encodeURIComponent(requestedPath)}`
+            : ""
+        }`,
       );
       const resendState = getVerificationResendState(resendError);
       const resendMessage = getVerificationResendMessage(resendState);

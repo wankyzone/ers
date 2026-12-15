@@ -1,5 +1,6 @@
 import Link from "next/link";
 import CustomerAuthForm from "../auth/customer-auth-form";
+import { getSafeAuthRedirectPath } from "../../lib/customer-auth";
 
 const errorMessages: Record<string, string> = {
   link: "That verification or reset link is invalid or expired. Request a new link to continue.",
@@ -13,9 +14,16 @@ const errorMessages: Record<string, string> = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; verified?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    verified?: string;
+    next?: string;
+  }>;
 }) {
   const params = await searchParams;
+  const nextPath = params.next
+    ? getSafeAuthRedirectPath(params.next)
+    : undefined;
   const message =
     params.verified === "1"
       ? "Your email is verified. Sign in to continue."
@@ -35,7 +43,11 @@ export default async function LoginPage({
         <p className="mb-8 mt-4 text-white/60">
           Sign in to access your ERS workspaces.
         </p>
-        <CustomerAuthForm mode="login" initialMessage={message} />
+        <CustomerAuthForm
+          mode="login"
+          initialMessage={message}
+          nextPath={nextPath}
+        />
       </div>
     </main>
   );

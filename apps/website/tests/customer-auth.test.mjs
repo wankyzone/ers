@@ -7,6 +7,7 @@ import {
   getLoginErrorMessage,
   getVerificationResendMessage,
   getSafeAuthRedirectPath,
+  getWorkspaceRedirectPath,
   getVerificationResendState,
   getSignupOutcome,
   isEmailConfirmationRequired,
@@ -316,9 +317,37 @@ test("workspace redirects are local and dual-capability accounts default to cust
   assert.equal(getDefaultWorkspacePath(dual), "/customer");
   assert.equal(getDefaultWorkspacePath(none), null);
   assert.equal(getSafeAuthRedirectPath("/runner"), "/runner");
+  assert.equal(getSafeAuthRedirectPath("/runner/apply"), "/runner/apply");
   assert.equal(getSafeAuthRedirectPath("/reset-password"), "/reset-password");
   assert.equal(getSafeAuthRedirectPath("https://attacker.example"), "/customer");
   assert.equal(getSafeAuthRedirectPath("//attacker.example"), "/customer");
+});
+
+test("post-auth workspace redirects preserve the application destination only for customers", () => {
+  assert.equal(
+    getWorkspaceRedirectPath(
+      "/runner/apply",
+      ["/customer"],
+      "/customer",
+    ),
+    "/runner/apply",
+  );
+  assert.equal(
+    getWorkspaceRedirectPath(
+      "/runner/apply",
+      ["/customer", "/runner"],
+      "/customer",
+    ),
+    "/runner",
+  );
+  assert.equal(
+    getWorkspaceRedirectPath("/runner", ["/customer"], "/customer"),
+    "/customer",
+  );
+  assert.equal(
+    getWorkspaceRedirectPath("/runner/apply", [], null),
+    null,
+  );
 });
 
 test("profile provisioning uses the authenticated ID and never trusts metadata roles", async () => {

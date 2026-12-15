@@ -1,6 +1,16 @@
 import CustomerAuthForm from "../auth/customer-auth-form";
+import { getSafeAuthRedirectPath } from "../../lib/customer-auth";
 
-export default function SignupPage() {
+export default async function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}) {
+  const params = await searchParams;
+  const nextPath = params.next
+    ? getSafeAuthRedirectPath(params.next)
+    : undefined;
+
   return (
     <main className="min-h-screen bg-[#080d0a] px-4 py-12 text-white sm:px-6 sm:py-20">
       <div className="mx-auto max-w-lg">
@@ -14,7 +24,7 @@ export default function SignupPage() {
           Start with a customer account. Runner access requires a separate
           application and verification process.
         </p>
-        <CustomerAuthForm mode="signup" />
+        <CustomerAuthForm mode="signup" nextPath={nextPath} />
       </div>
     </main>
   );

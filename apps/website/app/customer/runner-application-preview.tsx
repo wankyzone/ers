@@ -75,6 +75,12 @@ export default function RunnerApplicationPreview({
             documents or banking details, save an application, or submit
             anything. Use the ERS mobile app for the official application.
           </p>
+          <Link
+            href="/become-a-runner"
+            className="mt-4 inline-flex min-h-11 items-center rounded-full border border-[#68e992]/40 px-5 text-sm font-bold text-[#a5f2bd] transition hover:bg-[#19c963]/10"
+          >
+            Learn about becoming a Runner
+          </Link>
           <button
             type="button"
             onClick={() => {
@@ -83,7 +89,7 @@ export default function RunnerApplicationPreview({
               setError("");
             }}
             aria-expanded={showForm}
-            className="mt-4 inline-flex min-h-11 items-center rounded-full border border-[#68e992]/40 px-5 text-sm font-bold text-[#a5f2bd] transition hover:bg-[#19c963]/10"
+            className="mt-3 inline-flex min-h-11 items-center rounded-full border border-[#68e992]/40 px-5 text-sm font-bold text-[#a5f2bd] transition hover:bg-[#19c963]/10"
           >
             {showForm ? "Close application preview" : "Preview application form"}
           </button>

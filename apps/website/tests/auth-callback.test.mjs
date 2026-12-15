@@ -114,9 +114,39 @@ test("profile retrieval failure redirects to a controlled error before runner ca
   assert.equal(calls.some(([name]) => name === "rpc"), false);
 });
 
+test("approved Runner callback redirects application requests to the Runner workspace", async () => {
+  const { dependencies } = createDependencies({
+    profile: { id: user.id, role: "runner" },
+    capabilities: { customer: true, runner: true },
+  });
+
+  const response = await handleAuthCallback(
+    createRequest("code=valid-code&next=%2Frunner%2Fapply"),
+    dependencies,
+  );
+
+  assert.equal(location(response).pathname, "/verify-email");
+  assert.equal(location(response).searchParams.get("next"), "/runner");
+});
+
 test("customer profile provisioning failure redirects to a controlled profile error", async () => {
   const { dependencies } = createDependencies({
     ensureError: new Error("private provisioning details"),
+  });
+
+  test("Runner capability failure preserves the Customer application destination", async () => {
+    const { dependencies } = createDependencies({
+      runnerCapabilityError: { message: "private RPC function internals" },
+    });
+    dependencies.getAccountAccess = getAccountAccess;
+
+    const response = await handleAuthCallback(
+      createRequest("code=valid-code&next=%2Frunner%2Fapply"),
+      dependencies,
+    );
+
+    assert.equal(location(response).pathname, "/verify-email");
+    assert.equal(location(response).searchParams.get("next"), "/runner/apply");
   });
 
   const response = await handleAuthCallback(createRequest(), dependencies);
@@ -163,13 +193,13 @@ test("malformed and rejected runner capability responses fall back to customer a
     dependencies.getAccountAccess = getAccountAccess;
 
     const response = await handleAuthCallback(
-      createRequest("code=valid-code&next=%2Frunner"),
+      createRequest("code=valid-code&next=%2Frunner%2Fapply"),
       dependencies,
     );
     const redirect = location(response);
 
     assert.equal(redirect.pathname, "/verify-email");
-    assert.equal(redirect.searchParams.get("next"), "/customer");
+    assert.equal(redirect.searchParams.get("next"), "/runner/apply");
     assert.doesNotMatch(redirect.href, /private RPC request failure/);
   }
 });
@@ -217,6 +247,18 @@ test("successful customer callback confirms verification and offers the authoriz
     ["exchangeCodeForSession", "valid-code"],
     ["getUser"],
   ]);
+});
+
+test("customer callback can preserve the Runner application destination", async () => {
+  const { dependencies } = createDependencies();
+
+  const response = await handleAuthCallback(
+    createRequest("code=valid-code&next=%2Frunner%2Fapply"),
+    dependencies,
+  );
+
+  assert.equal(location(response).pathname, "/verify-email");
+  assert.equal(location(response).searchParams.get("next"), "/runner/apply");
 });
 
 test("successful approved-runner callback retains the authorized runner destination", async () => {

@@ -88,7 +88,7 @@ export default function Navbar() {
           <Link href="/#services" className="transition hover:text-white">Explore services</Link>
           <Link href="/safety" className="transition hover:text-white">Safety &amp; trust</Link>
           <Link href="/about" className="transition hover:text-white">About</Link>
-          <Link href="/for-runners" className="transition hover:text-white">Become a runner</Link>
+          <Link href="/become-a-runner" className="transition hover:text-white">Become a runner</Link>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
@@ -132,7 +132,7 @@ export default function Navbar() {
             <Link href="/#services" onClick={() => setOpen(false)} className="flex min-h-11 items-center">Explore services</Link>
             <Link href="/safety" onClick={() => setOpen(false)} className="flex min-h-11 items-center">Safety &amp; trust</Link>
             <Link href="/about" onClick={() => setOpen(false)} className="flex min-h-11 items-center">About</Link>
-            <Link href="/for-runners" onClick={() => setOpen(false)} className="flex min-h-11 items-center">Become a runner</Link>
+            <Link href="/become-a-runner" onClick={() => setOpen(false)} className="flex min-h-11 items-center">Become a runner</Link>
             {isCustomer ? (
               <>
                 <Link href="/customer" onClick={() => setOpen(false)} className="flex min-h-11 items-center">Customer dashboard</Link>

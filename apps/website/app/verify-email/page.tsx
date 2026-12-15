@@ -3,6 +3,7 @@ import CustomerSignOut from "../customer/sign-out";
 import EmailVerificationForm from "../auth/email-verification-form";
 import { isEmailVerified } from "../../lib/customer-profile";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
+import { getSafeAuthRedirectPath } from "../../lib/customer-auth";
 
 export default async function VerifyEmailPage({
   searchParams,
@@ -27,9 +28,14 @@ export default async function VerifyEmailPage({
     }
   }
   const invalidLink = params.error === "link";
+  const requestedPath = params.next
+    ? getSafeAuthRedirectPath(params.next)
+    : undefined;
   const continueTo =
-    params.next === "/customer" || params.next === "/runner"
-      ? params.next
+    requestedPath === "/customer" ||
+    requestedPath === "/runner" ||
+    requestedPath === "/runner/apply"
+      ? requestedPath
       : "/workspace";
 
   return (
@@ -77,7 +83,7 @@ export default async function VerifyEmailPage({
           </div>
         ) : (
           <>
-            <EmailVerificationForm />
+            <EmailVerificationForm nextPath={requestedPath} />
             <div className="mt-6 flex items-center justify-between gap-4 text-sm text-white/55">
               <CustomerSignOut redirectTo="/login" />
               <Link href="/login" className="text-[#68e992] hover:text-white">

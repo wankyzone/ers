@@ -13,7 +13,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${baseUrl}/`, lastModified: new Date() },
     { url: `${baseUrl}/about`, lastModified: new Date() },
     { url: `${baseUrl}/how-it-works`, lastModified: new Date() },
-    { url: `${baseUrl}/for-runners`, lastModified: new Date() },
+    { url: `${baseUrl}/become-a-runner`, lastModified: new Date() },
     { url: `${baseUrl}/pricing`, lastModified: new Date() },
     { url: `${baseUrl}/safety`, lastModified: new Date() },
     { url: `${baseUrl}/privacy-policy`, lastModified: new Date() },

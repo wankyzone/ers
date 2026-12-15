@@ -46,7 +46,7 @@ export default function Hero() {
               Explore ERS <ArrowRight size={17} />
             </Link>
             <Link
-              href="/for-runners"
+              href="/become-a-runner"
               className="inline-flex min-h-12 items-center justify-center rounded-full border border-white/20 px-6 py-3 text-sm font-semibold text-white transition hover:border-[#19c963]/70 hover:text-[#68e992]"
             >
               Become a runner

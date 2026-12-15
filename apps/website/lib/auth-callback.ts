@@ -111,7 +111,13 @@ export async function handleAuthCallback(
   }
 
   const destination =
-    requestedPath === "/customer" && capabilities.customer
+    requestedPath === "/runner/apply"
+      ? capabilities.runner
+        ? "/runner"
+        : capabilities.customer
+          ? requestedPath
+          : defaultWorkspace
+      : requestedPath === "/customer" && capabilities.customer
       ? requestedPath
       : requestedPath === "/runner" && capabilities.runner
         ? requestedPath

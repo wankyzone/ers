@@ -28,7 +28,7 @@ export default function Footer() {
               <Link href="/how-it-works" className="flex min-h-11 items-center rounded-sm px-1 transition-colors hover:text-[#19c963] focus-visible:text-[#19c963]">How it works</Link>
               <Link href="/#services" className="flex min-h-11 items-center rounded-sm px-1 transition-colors hover:text-[#19c963] focus-visible:text-[#19c963]">Explore services</Link>
               <Link href="/how-it-works" className="flex min-h-11 items-center rounded-sm px-1 transition-colors hover:text-[#19c963] focus-visible:text-[#19c963]">For Customers</Link>
-              <Link href="/for-runners" className="flex min-h-11 items-center rounded-sm px-1 transition-colors hover:text-[#19c963] focus-visible:text-[#19c963]">For Runners</Link>
+              <Link href="/become-a-runner" className="flex min-h-11 items-center rounded-sm px-1 transition-colors hover:text-[#19c963] focus-visible:text-[#19c963]">For Runners</Link>
               <Link href="/safety" className="flex min-h-11 items-center rounded-sm px-1 transition-colors hover:text-[#19c963] focus-visible:text-[#19c963]">Safety &amp; trust</Link>
               <Link href="/pricing" className="flex min-h-11 items-center rounded-sm px-1 transition-colors hover:text-[#19c963] focus-visible:text-[#19c963]">Pricing</Link>
             </div>

@@ -98,7 +98,7 @@ test("public pages do not advertise unfinished runner or blog actions", async ()
     readFile(new URL("../app/blog/page.tsx", import.meta.url), "utf8"),
   ]);
 
-  assert.match(runnerPage, /Runner applications are not available through this website yet\./);
+  assert.match(runnerPage, /redirect\("\/become-a-runner"\)/);
   assert.doesNotMatch(runnerPage, /href=["']\/(?:signup|register|apply)/i);
   assert.doesNotMatch(blogPage, /href=["']#["']/i);
   assert.doesNotMatch(blogPage, /building ERS in public/i);
