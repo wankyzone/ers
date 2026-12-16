@@ -111,8 +111,7 @@ test("new customer previews remain local and do not claim submissions", async ()
   assert.doesNotMatch(fundingPreview, /fetch\(/);
   assert.match(fundingPreview, /No payment was initialized/);
   assert.doesNotMatch(runnerPreview, /fetch\(/);
-  assert.match(runnerPreview, /Nothing was saved or submitted/);
+  assert.match(runnerPreview, /href="\/runner\/apply"/);
   assert.match(profilePage, /hasRunnerAccess=\{capabilities\.runner\}/);
-  assert.match(runnerPreview, /href="\/become-a-runner"/);
   assert.match(workspaceSwitcher, /getAvailableWorkspacePaths\(capabilities\)/);
 });

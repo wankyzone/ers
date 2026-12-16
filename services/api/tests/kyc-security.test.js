@@ -14,7 +14,7 @@ const validPayload = {
   full_name: "Alex Runner",
   phone: "+234 801 234 5678",
   bvn: "12345678901",
-  bank_code: "058",
+  bank_code: "12345678901",
   account_number: "0123456789",
   account_name: "Alex Runner",
 };
@@ -27,6 +27,26 @@ test("accepts the canonical KYC payload and rejects missing or privileged fields
   assert.equal(parseKycPayload({ ...validPayload, bvn: "1234" }).success, false);
   assert.equal(parseKycPayload({ ...validPayload, role: "runner" }).success, false);
   assert.equal(parseKycPayload({ ...validPayload, user_id: "another-user" }).success, false);
+});
+
+test("validates NIN, BVN, and account number formats without echoing submitted values", () => {
+  assert.equal(parseKycPayload(validPayload).success, true);
+  for (const field of ["bank_code", "bvn"]) {
+    for (const value of ["1234567890", "123456789012", "12345A78901"]) {
+      const result = parseKycPayload({ ...validPayload, [field]: value });
+      assert.equal(result.success, false);
+      assert.doesNotMatch(result.message, new RegExp(value));
+    }
+  }
+
+  for (const value of ["123456789", "12345678901", "12345A789"]) {
+    const result = parseKycPayload({
+      ...validPayload,
+      account_number: value,
+    });
+    assert.equal(result.success, false);
+    assert.doesNotMatch(result.message, new RegExp(value));
+  }
 });
 
 test("KYC submission creates a pending application without changing profile privileges", async () => {
@@ -89,13 +109,13 @@ test("approval requires an uploaded document before atomic provisioning", async 
     },
   };
 
-  assert.equal((await approveKyc(db, "kyc-id")).data.status, "approved");
+  const verifyDocuments = async () => ({
+    success: true,
+    data: { nin: "signed-nin", proofOfAddress: null, selfie: null },
+  });
+  assert.equal((await approveKyc(db, "kyc-id", verifyDocuments)).data.status, "approved");
   assert.equal((await rejectKyc(db, "kyc-id", "Document is unreadable")).data.status, "rejected");
   assert.deepEqual(calls, [
-    ["from", "kyc_profiles"],
-    ["select", "nin_document_url, proof_of_address_url, selfie_url"],
-    ["eq", "id", "kyc-id"],
-    ["maybeSingle"],
     ["approve_runner_kyc_atomic", { p_kyc_id: "kyc-id" }],
     ["reject_runner_kyc_atomic", { p_kyc_id: "kyc-id", p_reason: "Document is unreadable" }],
   ]);
@@ -124,10 +144,13 @@ test("approval fails closed when no KYC document is attached", async () => {
   };
 
   await assert.rejects(
-    () => approveKyc(db, "kyc-id"),
+    () => approveKyc(db, "kyc-id", async () => ({
+      success: false,
+      data: { nin: null, proofOfAddress: null, selfie: null },
+    })),
     (error) => {
       assert.equal(error.status, 409);
-      assert.match(error.message, /At least one KYC document/);
+      assert.match(error.message, /At least one supporting document/);
       return true;
     }
   );
@@ -150,8 +173,10 @@ test("approval fails closed when KYC document lookup is unavailable", async () =
   };
 
   await assert.rejects(
-    () => approveKyc(db, "kyc-id"),
-    /Failed to verify KYC documents before approval: catalog unavailable/
+    () => approveKyc(db, "kyc-id", async () => {
+      throw new Error("KYC application not found");
+    }),
+    /Unable to verify supporting documents before approval/
   );
   assert.deepEqual(calls, []);
 });
@@ -164,7 +189,7 @@ test("rejected applications remain blocked from resubmission", async () => {
         data: null,
         error: {
           code: "P0001",
-          message: "Rejected KYC applications require support review",
+          message: "Rejected KYC applications require support review. Supplied NIN 12345678901",
         },
       };
     },
@@ -173,8 +198,9 @@ test("rejected applications remain blocked from resubmission", async () => {
   const result = await submitKyc(db, "applicant-id", validPayload);
   assert.deepEqual(result, {
     success: false,
-    message: "Rejected KYC applications require support review",
+    message: "Rejected applications require ERS Support review.",
   });
+  assert.doesNotMatch(result.message, /applicant-id|12345678901/);
 });
 
 test("approval RPC failure is surfaced without separate profile or runner writes", async () => {
@@ -205,12 +231,14 @@ test("approval RPC failure is surfaced without separate profile or runner writes
     },
   };
 
-  await assert.rejects(() => approveKyc(db, "kyc-id"), /transaction failed/);
+  await assert.rejects(
+    () => approveKyc(db, "kyc-id", async () => ({
+      success: true,
+      data: { nin: "signed-nin", proofOfAddress: null, selfie: null },
+    })),
+    /transaction failed/,
+  );
   assert.deepEqual(calls, [
-    ["from", "kyc_profiles"],
-    ["select", "nin_document_url, proof_of_address_url, selfie_url"],
-    ["eq", "id", "kyc-id"],
-    ["maybeSingle"],
     ["approve_runner_kyc_atomic", { p_kyc_id: "kyc-id" }],
   ]);
 });

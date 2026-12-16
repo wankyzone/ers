@@ -72,10 +72,6 @@ export default function ErrandsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch, statusFilter]);
-
   const { data, error, isLoading, run } = useAsync(() =>
     getErrandList(
       {
@@ -95,9 +91,6 @@ export default function ErrandsPage() {
 
   useEffect(() => {
     if (!selectedId) {
-      setDetail(null);
-      setDetailError(null);
-      setDetailLoading(false);
       return;
     }
 
@@ -135,7 +128,7 @@ export default function ErrandsPage() {
     };
   }, [api, selectedId]);
 
-  const errands = data?.errands ?? [];
+  const errands = useMemo(() => data?.errands ?? [], [data?.errands]);
   const totalPages = data?.totalPages ?? 1;
 
   const selectedErrand = useMemo(() => {
@@ -166,7 +159,10 @@ export default function ErrandsPage() {
               type="search"
               value={search}
               placeholder="Search by title or description"
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
             />
 
             <select
@@ -217,7 +213,12 @@ export default function ErrandsPage() {
                   <button
                     key={errand.id}
                     type="button"
-                    onClick={() => setSelectedId(errand.id)}
+                    onClick={() => {
+                      setDetail(null);
+                      setDetailError(null);
+                      setDetailLoading(true);
+                      setSelectedId(errand.id);
+                    }}
                     className={`flex w-full flex-col gap-2 px-6 py-4 text-left transition-colors hover:bg-muted/50 ${
                       selectedErrand?.id === errand.id ? "bg-muted/60" : ""
                     }`}

@@ -14,9 +14,14 @@ export async function submitKyc(db, userId, payload) {
     p_account_name: parsed.data.account_name,
   });
   if (error?.code === "P0001") {
-    return { success: false, message: error.message };
+    const message = /rejected/i.test(error.message ?? "")
+      ? "Rejected applications require ERS Support review."
+      : /approved|verified/i.test(error.message ?? "")
+        ? "This account already has an approved Runner application."
+        : "This account cannot submit a Runner application.";
+    return { success: false, message };
   }
-  if (error) throw new Error(`Failed to submit KYC application: ${error.message}`);
+  if (error) throw new Error("Failed to submit KYC application.");
   if (!data) throw new Error("KYC submission returned no result.");
 
   return {
@@ -31,33 +36,47 @@ export async function submitKyc(db, userId, payload) {
   };
 }
 
-export async function approveKyc(db, kycId) {
-  const { data: application, error: lookupError } = await db
-    .from("kyc_profiles")
-    .select("nin_document_url, proof_of_address_url, selfie_url")
-    .eq("id", kycId)
-    .maybeSingle();
-
-  if (lookupError) {
-    throw new Error(
-      `Failed to verify KYC documents before approval: ${lookupError.message}`
-    );
+export async function approveKyc(db, kycId, verifyDocuments = null) {
+  let documentResult;
+  if (verifyDocuments) {
+    try {
+      documentResult = await verifyDocuments(kycId);
+    } catch {
+      const error = new Error(
+        "Unable to verify supporting documents before approval."
+      );
+      error.status = 503;
+      throw error;
+    }
+  } else {
+    const { data: application, error: lookupError } = await db
+      .from("kyc_profiles")
+      .select("nin_document_url, proof_of_address_url, selfie_url")
+      .eq("id", kycId)
+      .maybeSingle();
+    if (lookupError) {
+      throw new Error(
+        `Failed to verify KYC documents before approval: ${lookupError.message}`
+      );
+    }
+    if (!application) {
+      const error = new Error("KYC application not found.");
+      error.status = 404;
+      throw error;
+    }
+    const hasDocument = [
+      application.nin_document_url,
+      application.proof_of_address_url,
+      application.selfie_url,
+    ].some((path) => typeof path === "string" && path.trim().length > 0);
+    documentResult = {
+      success: hasDocument,
+      data: { nin: hasDocument ? "document" : null, proofOfAddress: null, selfie: null },
+    };
   }
-  if (!application) {
-    const error = new Error("KYC application not found.");
-    error.status = 404;
-    throw error;
-  }
-
-  const hasDocument = [
-    application.nin_document_url,
-    application.proof_of_address_url,
-    application.selfie_url,
-  ].some((path) => typeof path === "string" && path.trim().length > 0);
-
-  if (!hasDocument) {
+  if (!documentResult.success) {
     const error = new Error(
-      "At least one KYC document must be uploaded before approval."
+      "At least one supporting document must be accessible before approval."
     );
     error.status = 409;
     throw error;

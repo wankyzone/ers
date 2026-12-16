@@ -13,7 +13,7 @@ const payload = {
   full_name: "Lifecycle Applicant",
   phone: "+234 801 234 5678",
   bvn: "12345678901",
-  bank_code: "058",
+  bank_code: "12345678901",
   account_number: "0123456789",
   account_name: "Lifecycle Applicant",
 };
@@ -93,7 +93,10 @@ test("mocked approval lifecycle preserves identity, wallet, errands, and custome
   assert.equal(authorizationResult("client", { id: "applicant-id", capabilities: before }).nextCalled, true);
   assert.equal(authorizationResult("runner", { id: "applicant-id", capabilities: before }).response.statusCode, 403);
 
-  const approved = await approveKyc(db, "kyc-id");
+  const approved = await approveKyc(db, "kyc-id", async () => ({
+    success: true,
+    data: { nin: "signed-nin", proofOfAddress: null, selfie: null },
+  }));
   assert.equal(approved.success, true);
 
   const after = resolveAccountCapabilities(state.profile, state.runner, state.kyc);
@@ -131,7 +134,10 @@ test("mocked approval RPC failure leaves profile, wallet, errand history, and KY
   };
 
   await assert.rejects(
-    () => approveKyc(db, "kyc-id"),
+    () => approveKyc(db, "kyc-id", async () => ({
+      success: true,
+      data: { nin: "signed-nin", proofOfAddress: null, selfie: null },
+    })),
     /approval transaction failed/
   );
   assert.deepEqual(state.profile, { id: "applicant-id", role: "client", verified: false });

@@ -29,7 +29,6 @@ export default async function CustomerProfilePage() {
       </section>
       <ProfileSettings />
       <RunnerApplicationPreview
-        initialName={profile?.full_name ?? ""}
         hasRunnerAccess={capabilities.runner}
       />
     </main>

@@ -18,8 +18,8 @@ router.get(
         req.user.capabilities
       );
       return res.json(status);
-    } catch (error) {
-      console.error("Runner application status error:", error);
+    } catch {
+      console.error("Runner application status request failed.");
       return res.status(500).json({
         success: false,
         message: "Unable to load runner application status.",
@@ -47,8 +47,8 @@ router.post(
       }
 
       return res.status(200).json(result);
-    } catch (err) {
-      console.error("KYC application error:", err);
+    } catch {
+      console.error("KYC application submission failed.");
 
       return res.status(500).json({
         success: false,

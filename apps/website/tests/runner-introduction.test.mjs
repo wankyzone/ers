@@ -51,8 +51,8 @@ test("Runner introduction routes by confirmed capability without granting Runner
   );
 });
 
-test("public Runner introduction and application placeholder preserve frontend-only boundaries", async () => {
-  const [page, placeholder, oldRoute, authForm, verificationForm] =
+test("public Runner introduction and authenticated application use the existing workflow", async () => {
+  const [page, applicationPage, applicationForm, oldRoute, authForm, verificationForm] =
     await Promise.all([
       readFile(
         new URL("../app/become-a-runner/page.tsx", import.meta.url),
@@ -61,6 +61,13 @@ test("public Runner introduction and application placeholder preserve frontend-o
       readFile(
         new URL(
           "../app/(runner-application)/runner/apply/page.tsx",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+      readFile(
+        new URL(
+          "../app/(runner-application)/runner/apply/runner-application-form.tsx",
           import.meta.url,
         ),
         "utf8",
@@ -92,11 +99,15 @@ test("public Runner introduction and application placeholder preserve frontend-o
   assert.match(page, /This is an example only, not a guaranteed earning/);
   assert.match(page, /<details/);
 
-  assert.match(placeholder, /requireWorkspaceUser\(supabase, "customer"\)/);
-  assert.match(placeholder, /access\.capabilities\.runner/);
-  assert.match(placeholder, /redirect\("\/runner"\)/);
-  assert.match(placeholder, /does not collect identity documents/);
-  assert.doesNotMatch(placeholder, /\b(fetch|rpc|insert|update)\s*\(/);
+  assert.match(applicationPage, /requireWorkspaceUser\(supabase, "customer"\)/);
+  assert.match(applicationPage, /access\.capabilities\.runner/);
+  assert.match(applicationPage, /redirect\("\/runner"\)/);
+  assert.match(applicationForm, /Personal information/);
+  assert.match(applicationForm, /Identity verification/);
+  assert.match(applicationForm, /Bank and account details/);
+  assert.match(applicationForm, /Supporting documents/);
+  assert.match(applicationForm, /Review and submit/);
+  assert.match(applicationForm, /bank_code:\s*draft\.nin\.trim\(\)/);
 
   assert.match(oldRoute, /redirect\("\/become-a-runner"\)/);
   assert.match(authForm, /getWorkspaceRedirectPath/);

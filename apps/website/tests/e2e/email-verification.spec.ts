@@ -63,16 +63,15 @@ async function provisionApprovedRunner(account: TestAccount) {
   const userId = account.userId;
   if (!userId) throw new Error("Runner fixture setup failed.");
 
-  const fixtureSuffix = randomBytes(8).toString("hex");
   const { data: kyc, error: submissionError } = await admin.rpc(
     "submit_runner_kyc_atomic",
     {
       p_user_id: userId,
       p_full_name: "ERS E2E Runner",
-      p_phone: `e2e-${fixtureSuffix}`,
-      p_bvn: `e2e-${fixtureSuffix}`,
-      p_bank_code: "e2e",
-      p_account_number: `e2e-${fixtureSuffix}`,
+      p_phone: "+234 801 234 5678",
+      p_bvn: "12345678901",
+      p_bank_code: "10987654321",
+      p_account_number: "0123456789",
       p_account_name: "ERS E2E Runner",
     },
   );

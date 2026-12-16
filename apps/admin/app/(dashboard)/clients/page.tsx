@@ -80,7 +80,7 @@ export default function ClientsPage() {
     void run();
   }, [run, search, accountStatusFilter, page]);
 
-  const clients = data?.clients ?? [];
+  const clients = useMemo(() => data?.clients ?? [], [data?.clients]);
   const totalPages = data?.totalPages ?? 1;
 
   const selectedClient = useMemo(() => {

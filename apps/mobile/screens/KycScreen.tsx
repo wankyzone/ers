@@ -19,20 +19,15 @@ import {
   type RunnerKycDocuments,
 } from '../src/services/api';
 import { getRunnerApplicationPresentation } from '../src/navigation/runnerApplicationState';
+import {
+  validateRunnerKycDraft,
+  type RunnerKycDraft,
+} from '../src/navigation/runnerKycValidation';
 import type { AppStackParamList } from '../src/navigation/AppStack';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 type Props = NativeStackScreenProps<AppStackParamList, 'Kyc'>;
-
-interface KycForm {
-  full_name: string;
-  phone: string;
-  bvn: string;
-  bank_code: string;
-  account_number: string;
-  account_name: string;
-}
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
 
@@ -44,11 +39,11 @@ export default function KycScreen({ navigation }: Props) {
     refreshRunnerApplicationStatus,
   } = useAuth();
 
-  const [form, setForm] = useState<KycForm>({
+  const [form, setForm] = useState<RunnerKycDraft>({
     full_name: '',
     phone: '',
     bvn: '',
-    bank_code: '',
+    nin: '',
     account_number: '',
     account_name: '',
   });
@@ -58,18 +53,11 @@ export default function KycScreen({ navigation }: Props) {
 
   // ─── Validation ──────────────────────────────────────────────────────────
 
-  const isValid = useMemo(
-    () =>
-      Boolean(
-        form.full_name.trim() &&
-        form.phone.trim() &&
-        form.bvn.trim() &&
-        form.bank_code.trim() &&
-        form.account_number.trim() &&
-        form.account_name.trim()
-      ),
+  const validationError = useMemo(
+    () => validateRunnerKycDraft(form),
     [form]
   );
+  const isValid = validationError === null;
   const hasDocuments = Object.values(documents).some(Boolean);
 
   const pickDocument = async (field: keyof RunnerKycDocuments) => {
@@ -103,13 +91,14 @@ export default function KycScreen({ navigation }: Props) {
     if (!user?.id) {
       return Alert.alert('Error', 'User not authenticated');
     }
-    if (!isValid) {
-      return Alert.alert('Incomplete', 'Please complete all fields');
+    if (validationError) {
+      return Alert.alert('Check your application', validationError);
     }
     if (!hasDocuments) {
       return Alert.alert('Documents required', 'Select at least one KYC document.');
     }
 
+    let applicationSubmitted = false;
     try {
       setLoading(true);
 
@@ -117,10 +106,11 @@ export default function KycScreen({ navigation }: Props) {
         full_name: form.full_name.trim(),
         phone: form.phone.trim(),
         bvn: form.bvn.trim(),
-        bank_code: form.bank_code.trim(),
+        bank_code: form.nin.trim(),
         account_number: form.account_number.trim(),
         account_name: form.account_name.trim(),
       });
+      applicationSubmitted = true;
       await uploadRunnerKycDocuments(documents);
       try {
         await refreshRunnerApplicationStatus();
@@ -140,8 +130,27 @@ export default function KycScreen({ navigation }: Props) {
       navigation.goBack();
 
     } catch (err: unknown) {
+      if (applicationSubmitted) {
+        try {
+          await refreshRunnerApplicationStatus();
+        } catch {
+          Alert.alert(
+            'Application saved',
+            'Your KYC details were saved, but documents could not be uploaded. Return to Profile and retry the document upload without submitting your details again.'
+          );
+          navigation.goBack();
+          return;
+        }
+        Alert.alert(
+          'Application saved',
+          'Your KYC details were saved, but documents could not be uploaded. Return to Profile and retry the document upload without submitting your details again.'
+        );
+        navigation.goBack();
+        return;
+      }
+
       const message = err instanceof Error ? err.message : 'Application submission failed';
-      Alert.alert('Error', message);
+      Alert.alert('Application could not be submitted', message);
     } finally {
       setLoading(false);
     }
@@ -281,25 +290,28 @@ export default function KycScreen({ navigation }: Props) {
           onChange={(v) => setForm(prev => ({ ...prev, phone: v }))}
           keyboardType="phone-pad"
         />
+      </Section>
+
+      <Section title="Identity Verification">
         <Input
-          label="BVN"
+          label="BVN (11 digits)"
           value={form.bvn}
-          onChange={(v) => setForm(prev => ({ ...prev, bvn: v }))}
+          onChange={(v) => setForm(prev => ({ ...prev, bvn: v.replace(/\D/g, '').slice(0, 11) }))}
+          keyboardType="numeric"
+        />
+        <Input
+          label="NIN (11 digits)"
+          value={form.nin}
+          onChange={(v) => setForm(prev => ({ ...prev, nin: v.replace(/\D/g, '').slice(0, 11) }))}
           keyboardType="numeric"
         />
       </Section>
 
-      <Section title="Bank Details">
-        <Input
-          label="Bank Code"
-          value={form.bank_code}
-          onChange={(v) => setForm(prev => ({ ...prev, bank_code: v }))}
-          autoCapitalize="none"
-        />
+      <Section title="Bank and Account Details">
         <Input
           label="Account Number"
           value={form.account_number}
-          onChange={(v) => setForm(prev => ({ ...prev, account_number: v }))}
+          onChange={(v) => setForm(prev => ({ ...prev, account_number: v.replace(/\D/g, '').slice(0, 10) }))}
           keyboardType="numeric"
         />
         <Input

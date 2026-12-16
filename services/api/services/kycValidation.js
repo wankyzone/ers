@@ -44,8 +44,11 @@ export function parseKycPayload(payload) {
   if (!/^\d{11}$/.test(values.bvn)) {
     return { success: false, message: "BVN must contain exactly 11 digits." };
   }
-  if (!/^[A-Za-z0-9_-]{1,32}$/.test(values.bank_code)) {
-    return { success: false, message: "Enter a valid bank code." };
+  if (!/^\d{11}$/.test(values.bank_code)) {
+    return {
+      success: false,
+      message: "NIN must contain exactly 11 digits.",
+    };
   }
   if (!/^\d{10}$/.test(values.account_number)) {
     return {

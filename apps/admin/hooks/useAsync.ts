@@ -48,7 +48,10 @@ export function useAsync<T>(
 
   useEffect(() => {
     if (options.executeOnMount !== false) {
-      void run();
+      const timer = window.setTimeout(() => {
+        void run();
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
   }, [options.executeOnMount, run]);
 

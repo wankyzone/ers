@@ -227,7 +227,7 @@ test("private KYC document review returns a signed URL, not a storage path", asy
       'Document Review Applicant'::text,
       '+234 801 234 5678'::text,
       '12345678901'::text,
-      '058'::text,
+      '12345678901'::text,
       '0123456789'::text,
       'Document Review Applicant'::text
     );
@@ -291,7 +291,7 @@ test("approval final state is atomic and preserves the customer record", async (
       'Onboarding Applicant'::text,
       '+234 801 234 5678'::text,
       '12345678901'::text,
-      '058'::text,
+      '12345678901'::text,
       '0123456789'::text,
       'Onboarding Applicant'::text
     );
@@ -413,7 +413,7 @@ test("approval transaction failure leaves no partial final state", async (t) => 
       nin_document_url, status
     ) values (
       '${id}', '${id}', 'Atomicity Applicant', '+234 801 234 5678',
-      '12345678901', '058', '0123456789', 'Atomicity Applicant',
+      '12345678901',       '12345678901', '0123456789', 'Atomicity Applicant',
       'private/atomicity/nin.jpg', 'pending'
     ) on conflict (id) do update set status = 'pending';
 
@@ -480,7 +480,7 @@ test("rejection RPC keeps the applicant a customer and denies runner capability"
       'Rejected Applicant'::text,
       '+234 801 234 5678'::text,
       '12345678901'::text,
-      '058'::text,
+      '12345678901'::text,
       '0123456789'::text,
       'Rejected Applicant'::text
     );

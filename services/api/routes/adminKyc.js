@@ -33,7 +33,7 @@ router.get(
       data: result,
     });
   } catch (error) {
-    console.error(error);
+    console.error("Unable to load pending KYC submissions.");
 
     res.status(500).json({
       success: false,
@@ -55,7 +55,7 @@ router.get(
 
     res.status(200).json(result);
   } catch (error) {
-    console.error(error);
+    console.error("Unable to load or validate KYC documents.");
 
     res.status(500).json({
       success: false,
@@ -77,7 +77,7 @@ router.post(
 
     res.status(200).json(result);
   } catch (error) {
-    console.error(error);
+    console.error("Unable to approve KYC submission.");
 
     res.status(error.status || 500).json({
       success: false,
@@ -111,7 +111,7 @@ router.post(
 
     res.status(200).json(result);
   } catch (error) {
-    console.error(error);
+    console.error("Unable to reject KYC submission.");
 
     res.status(500).json({
       success: false,

@@ -211,9 +211,8 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <Badge variant="outline" className="w-fit gap-2 rounded-full px-3 py-1">
-            <span className="size-2 rounded-full bg-emerald-500" />
-            Live operations
+          <Badge variant="outline" className="w-fit rounded-full px-3 py-1">
+            Operational data
           </Badge>
         </div>
       </section>

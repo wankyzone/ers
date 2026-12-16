@@ -139,7 +139,7 @@ test('E2E marketplace: client creates errand and runner accepts it', async () =>
       full_name: 'E2E Test Runner',
       phone: '+234 801 234 5678',
       bvn: '12345678901',
-      bank_code: '058',
+      bank_code: '12345678901',
       account_number: '0123456789',
       account_name: 'E2E Test Runner',
       status: 'approved',

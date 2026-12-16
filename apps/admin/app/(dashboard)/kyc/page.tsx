@@ -21,7 +21,6 @@ import {
   rejectKyc,
   type KycDocumentMap,
   type KycStatus,
-  type KycSubmission,
 } from "@/lib/api/kyc";
 
 function formatDate(value?: string | null): string {
@@ -70,6 +69,18 @@ function maskBvn(value?: string | null): string {
   }
 
   return `••••${trimmed.slice(-4)}`;
+}
+
+function maskIdentityValue(value?: string | null): string {
+  if (!value) return "Not provided";
+  if (value === "HISTORICAL_LEGACY_VALUE") {
+    return "Historical bank-code value (protected)";
+  }
+  const trimmed = value.trim();
+  if (/^\d{11}$/.test(trimmed)) {
+    return `•••••••${trimmed.slice(-4)}`;
+  }
+  return "Historical bank-code value (protected)";
 }
 
 function getStatusVariant(status: KycStatus): "default" | "secondary" | "destructive" | "outline" {
@@ -133,6 +144,7 @@ function DocumentViewer({
                       className="h-56 w-full bg-white"
                     />
                   ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={item.value}
                       alt={item.label}
@@ -194,9 +206,6 @@ export default function KycPage() {
     const activeId = selectedSubmission?.id ?? null;
 
     if (!activeId) {
-      setDocuments(null);
-      setDocumentsError(null);
-      setDocumentsLoading(false);
       return;
     }
 
@@ -237,7 +246,17 @@ export default function KycPage() {
   const handleApprove = async () => {
     const activeId = selectedSubmission?.id ?? null;
 
-    if (!activeId || actionState.loading) {
+    const hasAvailableDocument = Boolean(
+      documents && Object.values(documents).some((value) => Boolean(value)),
+    );
+
+    if (
+      !activeId ||
+      actionState.loading ||
+      documentsLoading ||
+      documentsError ||
+      !hasAvailableDocument
+    ) {
       return;
     }
 
@@ -404,8 +423,12 @@ export default function KycPage() {
                     <p className="mt-1 font-medium">{selectedSubmission.account_name || "Not provided"}</p>
                   </div>
                   <div>
-                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Bank code</p>
-                    <p className="mt-1 font-medium">{selectedSubmission.bank_code || "Not provided"}</p>
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                      NIN / legacy bank code
+                    </p>
+                    <p className="mt-1 font-medium">
+                      {maskIdentityValue(selectedSubmission.bank_code)}
+                    </p>
                   </div>
                   <div>
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Account number</p>
@@ -479,7 +502,13 @@ export default function KycPage() {
                   type="button"
                   variant="default"
                   onClick={handleApprove}
-                  disabled={actionState.loading}
+                  disabled={
+                    actionState.loading ||
+                    documentsLoading ||
+                    Boolean(documentsError) ||
+                    !documents ||
+                    !Object.values(documents).some((value) => Boolean(value))
+                  }
                   className="flex-1"
                 >
                   {actionState.loading && actionState.type === "approve" ? "Approving…" : "Approve KYC"}
