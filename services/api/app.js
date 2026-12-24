@@ -25,6 +25,7 @@ import adminNotificationsRoutes from './routes/adminNotifications.js';
 import storageRoutes from './routes/storage.js';
 import { getApiHealth } from './modules/health.js';
 import { initSocket } from './server/socket.js';
+import { authenticate } from './modules/protect/authenticate.js';
 
 
 function listRoutes(router, prefix = '') {
@@ -52,7 +53,7 @@ export function createApiServer() {
 app.use(cors());
 
 app.use(
-  '/paystack/webhook',
+  ['/paystack/webhook', '/api/paystack/webhook'],
   express.raw({ type: 'application/json' })
 );
 
@@ -71,20 +72,12 @@ app.get('/health', (_req, res) => {
   res.json(getApiHealth());
 });
 
-app.get('/wallet', async (req, res) => {
+app.get('/wallet', authenticate, async (req, res) => {
   try {
-    const userId = req.headers['x-user-id'];
-
-    if (!userId) {
-      return res.status(400).json({
-        success: false,
-        message: 'Missing x-user-id header',
-      });
-    }
-
+    const userId = req.user.id;
     const { data, error } = await supabase
       .from('wallets')
-      .select('*')
+      .select('balance, available_balance, escrow_balance')
       .eq('user_id', userId)
       .single();
 
@@ -115,21 +108,15 @@ app.get('/api/wallet', (req, res, next) => {
   return app.handle(req, res, next);
 });
 
-app.post('/withdraw', (_req, res) => {
-  res.json({
-    success: true,
-    message: 'Placeholder withdrawal endpoint',
-    requireOtp: false,
+const withdrawalsUnavailable = (_req, res) => {
+  res.status(503).json({
+    success: false,
+    message: 'Withdrawals are temporarily unavailable.',
   });
-});
+};
 
-app.post('/api/withdraw', (_req, res) => {
-  res.json({
-    success: true,
-    message: 'Placeholder withdrawal endpoint',
-    requireOtp: false,
-  });
-});
+app.post('/withdraw', withdrawalsUnavailable);
+app.post('/api/withdraw', withdrawalsUnavailable);
 
 app.use('/errands', errandsRouter);
 app.use('/transactions', transactionsRouter);
