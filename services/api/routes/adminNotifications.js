@@ -1,11 +1,11 @@
 import express from 'express';
 
-import { authenticate, authorizeAdmin } from '../modules/protect/index.js';
+import { authenticate, authorizeAdmin, requireAdminAal2 } from '../modules/protect/index.js';
 import { getAdminNotifications } from '../services/adminNotificationService.js';
 
 const router = express.Router();
 
-router.get('/', authenticate, authorizeAdmin(), async (_req, res) => {
+router.get('/', authenticate, authorizeAdmin(), requireAdminAal2(), async (_req, res) => {
   try {
     const result = await getAdminNotifications();
 

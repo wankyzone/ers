@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { authenticate, authorizeAdmin } from '../modules/protect/index.js';
+import { authenticate, authorizeAdmin, requireAdminAal2 } from '../modules/protect/index.js';
 import {
   getAdminRunnerById,
   getAdminRunnerList,
@@ -9,7 +9,7 @@ import {
 
 const router = express.Router();
 
-router.get('/', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const { search = '', status = 'all', verified = 'all', page = '1', limit = '20' } = req.query;
 
@@ -34,7 +34,7 @@ router.get('/', authenticate, authorizeAdmin(), async (req, res) => {
   }
 });
 
-router.get('/:id', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/:id', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const runner = await getAdminRunnerById(req.params.id);
 
@@ -59,7 +59,7 @@ router.get('/:id', authenticate, authorizeAdmin(), async (req, res) => {
   }
 });
 
-router.post('/:id/suspend', authenticate, authorizeAdmin(), async (req, res) => {
+router.post('/:id/suspend', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const result = await updateRunnerAvailability(req.params.id, false);
 
@@ -81,7 +81,7 @@ router.post('/:id/suspend', authenticate, authorizeAdmin(), async (req, res) => 
   }
 });
 
-router.post('/:id/activate', authenticate, authorizeAdmin(), async (req, res) => {
+router.post('/:id/activate', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const result = await updateRunnerAvailability(req.params.id, true);
 

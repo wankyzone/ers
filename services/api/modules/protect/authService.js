@@ -59,16 +59,21 @@ export async function verifyAccessToken(token, auth = supabase.auth) {
     };
   }
 
-  let result;
+  let claimsResult;
+  let userResult;
 
   try {
-    result = await auth.getUser(token);
+    if (typeof auth.getClaims !== "function") {
+      return serviceUnavailable();
+    }
+
+    claimsResult = await auth.getClaims(token);
   } catch {
     return serviceUnavailable();
   }
 
-  if (result?.error) {
-    if (!isInvalidTokenError(result.error)) {
+  if (claimsResult?.error) {
+    if (!isInvalidTokenError(claimsResult.error)) {
       return serviceUnavailable();
     }
 
@@ -79,9 +84,44 @@ export async function verifyAccessToken(token, auth = supabase.auth) {
     };
   }
 
-  const user = result?.data?.user;
+  const claims = claimsResult?.data?.claims;
+  if (!claims?.sub) {
+    return {
+      success: false,
+      code: AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+      message: INVALID_TOKEN_MESSAGE,
+    };
+  }
+
+  try {
+    userResult = await auth.getUser(token);
+  } catch {
+    return serviceUnavailable();
+  }
+
+  if (userResult?.error) {
+    if (!isInvalidTokenError(userResult.error)) {
+      return serviceUnavailable();
+    }
+
+    return {
+      success: false,
+      code: AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+      message: INVALID_TOKEN_MESSAGE,
+    };
+  }
+
+  const user = userResult?.data?.user;
 
   if (!user) {
+    return {
+      success: false,
+      code: AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
+      message: INVALID_TOKEN_MESSAGE,
+    };
+  }
+
+  if (claims.sub !== user.id) {
     return {
       success: false,
       code: AUTH_ERROR_CODES.INVALID_ACCESS_TOKEN,
@@ -100,6 +140,9 @@ export async function verifyAccessToken(token, auth = supabase.auth) {
   return {
     success: true,
     user,
+    aal: claims.aal === "aal1" || claims.aal === "aal2"
+      ? claims.aal
+      : null,
   };
 }
 

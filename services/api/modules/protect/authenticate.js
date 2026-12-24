@@ -103,6 +103,7 @@ export async function authenticate(
       riskScore: accountResult.user.risk_score,
       verified: accountResult.user.verified,
       capabilities: accountResult.user.capabilities,
+      aal: authResult.aal ?? null,
     };
 
     return next();

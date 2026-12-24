@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { authenticate, authorizeAdmin } from '../modules/protect/index.js';
+import { authenticate, authorizeAdmin, requireAdminAal2 } from '../modules/protect/index.js';
 import {
   getAdminErrandById,
   getAdminErrandList,
@@ -8,7 +8,7 @@ import {
 
 const router = express.Router();
 
-router.get('/', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const { search = '', status = 'all', page = '1', limit = '20' } = req.query;
 
@@ -32,7 +32,7 @@ router.get('/', authenticate, authorizeAdmin(), async (req, res) => {
   }
 });
 
-router.get('/:id', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/:id', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const errand = await getAdminErrandById(req.params.id);
 

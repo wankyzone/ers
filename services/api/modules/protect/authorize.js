@@ -68,3 +68,30 @@ export function authorize(...allowedRoles) {
 export function authorizeAdmin() {
   return authorize("admin");
 }
+
+export function requireAdminAal2() {
+  return function requireAdminAal2Control(req, res, next) {
+    // Server-only opt-in; disabled by default and never read from client state.
+    if (process.env.ERS_ADMIN_MFA_ENFORCEMENT_ENABLED !== "true") {
+      return next();
+    }
+
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_ACCESS_TOKEN",
+        message: "Authentication is required.",
+      });
+    }
+
+    if (req.user.aal !== "aal2") {
+      return res.status(403).json({
+        success: false,
+        code: "MFA_REQUIRED",
+        message: "Administrator MFA with AAL2 is required.",
+      });
+    }
+
+    return next();
+  };
+}

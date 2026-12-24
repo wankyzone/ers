@@ -76,6 +76,12 @@ async function authenticateRequest(
 
 test("confirmed Supabase user authenticates and preserves the trusted req.user shape", async () => {
   const authResult = await verifyAccessToken("test-token", {
+    async getClaims() {
+      return {
+        data: { claims: { sub: confirmedAuthUser.id, aal: "aal1" } },
+        error: null,
+      };
+    },
     async getUser(token) {
       assert.equal(token, "test-token");
       return { data: { user: confirmedAuthUser }, error: null };
@@ -85,6 +91,7 @@ test("confirmed Supabase user authenticates and preserves the trusted req.user s
   assert.deepEqual(authResult, {
     success: true,
     user: confirmedAuthUser,
+    aal: "aal1",
   });
 
   const account = {
@@ -118,11 +125,18 @@ test("confirmed Supabase user authenticates and preserves the trusted req.user s
     riskScore: 0,
     verified: true,
     capabilities: { customer: true, runner: false },
+    aal: "aal1",
   });
 });
 
 test("unconfirmed Supabase user is rejected before profile lookup", async () => {
   const authResult = await verifyAccessToken("test-token", {
+    async getClaims() {
+      return {
+        data: { claims: { sub: confirmedAuthUser.id, aal: "aal1" } },
+        error: null,
+      };
+    },
     async getUser() {
       return {
         data: { user: { ...confirmedAuthUser, email_confirmed_at: null } },
@@ -169,6 +183,9 @@ test("invalid and expired Supabase tokens retain HTTP 401 behavior", async () =>
     const result = await authenticateRequest({
       async verifyAccessToken(token) {
         return verifyAccessToken(token, {
+          async getClaims() {
+            return { data: null, error };
+          },
           async getUser() {
             return {
               data: { user: null },
@@ -200,6 +217,9 @@ test("unexpected Supabase Auth API errors return controlled HTTP 503", async () 
     const result = await authenticateRequest({
       async verifyAccessToken(token) {
         return verifyAccessToken(token, {
+          async getClaims() {
+            return { data: null, error };
+          },
           async getUser() {
             return { data: { user: null }, error };
           },
@@ -429,6 +449,9 @@ test("runner and KYC lookup errors fail closed as service unavailable", async (t
 
 test("Supabase authentication infrastructure failures return controlled 503", async () => {
   const authResult = await verifyAccessToken("test-token", {
+    async getClaims() {
+      return { data: null, error: new Error("private Supabase detail") };
+    },
     async getUser() {
       throw new Error("private Supabase detail");
     },
