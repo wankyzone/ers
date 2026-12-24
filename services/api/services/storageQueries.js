@@ -1,11 +1,6 @@
 import supabase from "../supabase.js";
 
 export async function getPendingKyc(userId) {
-  console.info("[storageQueries] getPendingKyc:start", {
-    userId,
-    operation: "kyc lookup",
-  });
-
   const { data, error } = await supabase
     .from("kyc_profiles")
     .select("*")
@@ -14,18 +9,8 @@ export async function getPendingKyc(userId) {
     .single();
 
   if (error) {
-    console.error("[storageQueries] getPendingKyc:failed", {
-      userId,
-      operation: "kyc lookup",
-    });
     throw new Error("Unable to load KYC information at this time.");
   }
-
-  console.info("[storageQueries] getPendingKyc:success", {
-    userId,
-    operation: "kyc lookup",
-    error,
-  });
 
   return data;
 }
@@ -39,14 +24,18 @@ export async function updateDocumentPaths(
     operation: "document update",
   });
 
+  const documentUpdates = {};
+  if (paths.nin) documentUpdates.nin_document_url = paths.nin;
+  if (paths.proofOfAddress) {
+    documentUpdates.proof_of_address_url = paths.proofOfAddress;
+  }
+  if (paths.selfie) documentUpdates.selfie_url = paths.selfie;
+
   const { data, error } = await supabase
     .from("kyc_profiles")
-    .update({
-      nin_document_url: paths.nin,
-      proof_of_address_url: paths.proofOfAddress,
-      selfie_url: paths.selfie,
-    })
+    .update(documentUpdates)
     .eq("id", kycId)
+    .eq("status", "pending")
     .select()
     .single();
 

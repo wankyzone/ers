@@ -1,13 +1,14 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import supabase from '../supabase.js';
+import { authenticate } from '../modules/protect/authenticate.js';
 
 const router = express.Router();
 
 // ─── SET PIN ─────────────────────────────────────
 
-router.post('/set', async (req, res) => {
-  const userId = req.headers['x-user-id'];
+router.post('/set', authenticate, async (req, res) => {
+  const userId = req.user.id;
   const { pin } = req.body;
 
   if (!userId || !pin || pin.length !== 4) {
@@ -36,15 +37,15 @@ router.post('/set', async (req, res) => {
   }
 });
 
-router.post('/create', async (req, res) => {
+router.post('/create', authenticate, async (req, res) => {
   req.url = '/set';
   return router.handle(req, res);
 });
 
 // ─── VERIFY PIN ─────────────────────────────────
 
-router.post('/verify', async (req, res) => {
-  const userId = req.headers['x-user-id'];
+router.post('/verify', authenticate, async (req, res) => {
+  const userId = req.user.id;
   const { pin } = req.body;
 
   if (!userId || !pin) {

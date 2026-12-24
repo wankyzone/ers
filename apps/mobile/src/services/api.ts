@@ -45,23 +45,20 @@
  * ── getClientErrands → GET /api/errands ─────────────────────────────
  * BACKEND EXISTS: GET / (role-filtered)
  * Previous: GET /api/errands/client → 404 (no such path)
- * Backend GET / filters by x-role='client' → returns that user's errands.
- * FIX: GET /api/errands with x-role: 'client' in headers (apiFetch
- * already injects x-role from currentUser.role, so no extra header needed)
+ * The server derives customer capability from the authenticated bearer token.
+ * The mobile client does not select or assert its account role.
  *
  * ── getOpenErrands → GET /api/errands ───────────────────────────────
  * BACKEND EXISTS: GET / (role-filtered)
  * Previous: GET /api/errands/open → 404 (no such path)
- * Backend GET / filters by x-role='runner' → returns open + assigned errands.
- * FIX: GET /api/errands with x-role: 'runner'
- * Both getClientErrands and getOpenErrands hit the same route.
- * The role header (already set by setApiUser) determines what is returned.
+ * Both getClientErrands and getOpenErrands use GET /api/errands.
+ * Runner visibility requires an approved capability verified by the server.
  *
  * ── createErrand ────────────────────────────────────────────────────
  * BACKEND EXISTS: POST / (errands.js line ~10)
- * Backend reads: x-client-id header (NOT x-user-id)
- * Previous apiFetch injected x-user-id but NOT x-client-id.
- * FIX: createErrand explicitly sets x-client-id header.
+ * The backend derives the customer ID from the authenticated bearer token.
+ * createErrand requires an idempotency key and reuses it for retries of the
+ * same request payload.
  *
  * ── Errand type ─────────────────────────────────────────────────────
  * Backend schema (from errands.js INSERT):
@@ -147,6 +144,48 @@ export const setApiAuthToken = (token: string | null) => {
 
 export type ApiError = {
   message: string;
+};
+
+export type RunnerKycPayload = {
+  full_name: string;
+  phone: string;
+  bvn: string;
+  bank_code: string;
+  account_number: string;
+  account_name: string;
+};
+
+export type RunnerApplicationStatus = {
+  status: 'not_applied' | 'pending' | 'approved' | 'rejected';
+  has_documents?: boolean;
+  rejection_reason?: string;
+  rejected_at?: string;
+  capabilities: {
+    customer: boolean;
+    runner: boolean;
+  };
+};
+
+export const getRunnerApplicationStatus = async (): Promise<RunnerApplicationStatus> => {
+  const { data, res } = await apiFetch<RunnerApplicationStatus & ApiMessageResponse>(
+    '/api/kyc/status'
+  );
+  if (!res.ok) {
+    throw new Error(apiMessage(data, 'Failed to load runner application status'));
+  }
+  return data;
+};
+
+export type RunnerKycDocument = {
+  uri: string;
+  name: string;
+  mimeType?: string | null;
+};
+
+export type RunnerKycDocuments = {
+  nin?: RunnerKycDocument;
+  proofOfAddress?: RunnerKycDocument;
+  selfie?: RunnerKycDocument;
 };
 
 /**
@@ -246,8 +285,8 @@ export type BankAccount = {
  *   const { data, res } = await apiFetch('/api/wallet')
  *   if (!res.ok) throw new Error(data?.message)
  *
- * Auth headers injected automatically from currentUser (set via setApiUser):
- *   x-user-id, x-role, x-runner-id
+ * A compatibility x-user-id header is injected from currentUser. Protected
+ * backend actions derive identity and capabilities from the bearer token.
  *
  * Callers can override any header by passing options.headers.
  */
@@ -270,8 +309,6 @@ export async function apiFetch<TData = ApiMessageResponse | string | null>(
       ...(currentUser?.id
         ? {
             'x-user-id': currentUser.id,
-            'x-role': currentUser.role,
-            'x-runner-id': currentUser.id,
           }
         : {}),
       ...(currentAccessToken
@@ -292,16 +329,83 @@ export async function apiFetch<TData = ApiMessageResponse | string | null>(
   return { data, res };
 }
 
+export async function submitRunnerKyc(
+  payload: RunnerKycPayload
+): Promise<ApiMessageResponse> {
+  const { data, res } = await apiFetch<ApiMessageResponse>('/api/kyc/verify', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(apiMessage(data, 'Failed to submit runner application'));
+  }
+  return data;
+}
+
+export async function uploadRunnerKycDocuments(
+  documents: RunnerKycDocuments
+): Promise<ApiMessageResponse> {
+  const formData = new FormData();
+
+  for (const [field, document] of Object.entries(documents)) {
+    if (!document) continue;
+
+    const extension = document.name.split('.').pop()?.toLowerCase();
+    const inferredMimeType =
+      extension === 'pdf'
+        ? 'application/pdf'
+        : extension === 'jpg' || extension === 'jpeg'
+          ? 'image/jpeg'
+          : extension === 'png'
+            ? 'image/png'
+            : extension === 'webp'
+              ? 'image/webp'
+              : 'application/octet-stream';
+
+    formData.append(
+      field,
+      {
+        uri: document.uri,
+        name: document.name,
+        type: document.mimeType ?? inferredMimeType,
+      } as unknown as Blob
+    );
+  }
+
+  const res = await fetch(`${API_URL}/api/storage/upload`, {
+    method: 'POST',
+    headers: currentAccessToken
+      ? { Authorization: `Bearer ${currentAccessToken}` }
+      : {},
+    body: formData,
+  });
+
+  const text = await res.text();
+  let data: ApiMessageResponse | null = null;
+  try {
+    data = text ? (JSON.parse(text) as ApiMessageResponse) : null;
+  } catch {
+    if (res.ok) throw new Error('Invalid document upload response.');
+  }
+
+  if (!res.ok) {
+    throw new Error(apiMessage(data, 'Failed to upload runner documents'));
+  }
+  if (!data) throw new Error('Invalid document upload response.');
+  return data;
+}
+
 // ─── Errands — Client ────────────────────────────────────────────────────────
 
 /**
  * getClientErrands
  *
  * Backend route: GET /  (errands.js ~line 220)
- * Filters by x-role='client' → returns only that client's errands.
+ * The server derives customer capability from the authenticated account and
+ * returns only that customer's errands.
  *
  * Previous path /api/errands/client did not exist → 404.
- * Fixed: hit GET /api/errands with role already set in apiFetch headers.
+ * Fixed: hit GET /api/errands; customer access is verified server-side.
  */
 export const getClientErrands = async (): Promise<Errand[]> => {
   const { data, res } = await apiFetch<Errand[] | ApiMessageResponse>('/api/errands');
@@ -312,28 +416,21 @@ export const getClientErrands = async (): Promise<Errand[]> => {
 /**
  * createErrand
  *
- * Backend route: POST /  (errands.js ~line 10)
- * CRITICAL: backend reads x-client-id header, NOT x-user-id.
- * apiFetch injects x-user-id automatically. This function explicitly
- * adds x-client-id so the backend finds the client identity.
- *
- * Body: { title, description, price }
- * Note: backend uses `price`, not `budget`. The CreateErrandScreen
- * should send `price` in the body, not `budget`.
+ * Backend derives the customer identity from the authenticated bearer token.
+ * The idempotency key must be reused for retries of the same payload.
  */
 export const createErrand = async (payload: {
   title: string;
   description: string;
   pickup_location?: string;
   delivery_location?: string;
+  additional_instructions?: string | null;
   price: number;           // backend field — not `budget`
-}): Promise<Errand> => {
+}, idempotencyKey: string): Promise<Errand> => {
   const { data, res } = await apiFetch<Errand & ApiMessageResponse>('/api/errands', {
     method: 'POST',
-    // Backend reads x-client-id — must be explicit because apiFetch
-    // only injects x-user-id, x-role, x-runner-id
     headers: {
-      'x-client-id': currentUser?.id ?? '',
+      'Idempotency-Key': idempotencyKey,
     },
     body: JSON.stringify(payload),
   });
@@ -366,13 +463,15 @@ export const confirmErrand = async (id: string): Promise<{ success: boolean }> =
  * getOpenErrands
  *
  * Backend route: GET /  (errands.js ~line 220)
- * Filters by x-role='runner' → returns unassigned + assigned-to-me errands.
+ * Requests the runner view, which is available only to approved runners.
  *
  * Previous path /api/errands/open did not exist → 404.
- * Fixed: same GET /api/errands route, role header determines the filter.
+ * Fixed: same GET /api/errands route with an explicit runner view.
  */
 export const getOpenErrands = async (): Promise<Errand[]> => {
-  const { data, res } = await apiFetch<Errand[] | ApiMessageResponse>('/api/errands');
+  const { data, res } = await apiFetch<Errand[] | ApiMessageResponse>(
+    '/api/errands?view=runner'
+  );
   if (!res.ok) throw new Error(apiMessage(data as ApiMessageResponse, 'Failed to load errands'));
   return Array.isArray(data) ? data : [];
 };

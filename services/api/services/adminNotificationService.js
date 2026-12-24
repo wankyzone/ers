@@ -48,15 +48,14 @@ export async function getAdminNotifications() {
       .in('status', ['created', 'accepted']),
 
     supabase
-      .from('profiles')
+      .from('runners')
       .select('id', { count: 'exact', head: true })
-      .eq('role', 'runner')
       .gte('created_at', cutoff),
 
     supabase
       .from('profiles')
       .select('id', { count: 'exact', head: true })
-      .eq('role', 'client')
+      .in('role', ['client', 'runner'])
       .gte('created_at', cutoff),
   ]);
 

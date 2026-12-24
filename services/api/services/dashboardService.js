@@ -72,8 +72,8 @@ export async function getTotalUsers() {
 }
 
 export async function getTotalClients() {
-  // Count accounts that are marked as client in the profiles table
-  return countRows('profiles', [{ method: 'eq', args: ['role', 'client'] }]);
+  // Legacy runner-role profiles retain customer capability.
+  return countRows('profiles', [{ method: 'in', args: ['role', ['client', 'runner']] }]);
 }
 
 export async function getRevenue() {

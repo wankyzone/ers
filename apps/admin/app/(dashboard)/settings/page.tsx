@@ -65,10 +65,6 @@ export default function SettingsPage() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    void loadProfile();
-  }, []);
-
   async function loadProfile() {
     setIsLoadingProfile(true);
     setProfileError(null);
@@ -84,6 +80,13 @@ export default function SettingsPage() {
       setIsLoadingProfile(false);
     }
   }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadProfile();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   function updateProfileField(field: keyof AdminProfile, value: string) {
     setProfile((current) => ({

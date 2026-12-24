@@ -11,6 +11,7 @@ import {
   ShieldCheckIcon,
   SettingsIcon,
   UserIcon,
+  ExternalLinkIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -28,7 +29,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 
 const breadcrumbLabels: Record<string, string> = {
@@ -118,7 +118,7 @@ export function Header({ onOpenMobileSidebar }: HeaderProps) {
         </DropdownMenuItem>
       ) : notifications.length === 0 ? (
         <DropdownMenuItem disabled>
-          You're all caught up.
+          You&apos;re all caught up.
         </DropdownMenuItem>
       ) : (
         notifications.map((notification) => (
@@ -197,13 +197,15 @@ export function Header({ onOpenMobileSidebar }: HeaderProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="hidden md:block md:w-[24rem]">
-              <Input
-                type="search"
-                placeholder="Search ERS..."
-                aria-label="Search"
-              />
-            </div>
+            <a
+              href="https://wankysoftware.com/founder"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden min-h-9 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium md:inline-flex"
+            >
+              <ExternalLinkIcon className="mr-2 size-4" />
+              Founder Portal
+            </a>
 
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -258,17 +260,17 @@ export function Header({ onOpenMobileSidebar }: HeaderProps) {
                   <DropdownMenuSeparator />
                 </DropdownMenuGroup>
 
-                <DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/settings")}>
                   <UserIcon className="mr-2 size-4" />
                   Profile
                 </DropdownMenuItem>
 
-                <DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/settings")}>
                   <SettingsIcon className="mr-2 size-4" />
                   Settings
                 </DropdownMenuItem>
 
-                <DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/settings")}>
                   <ShieldCheckIcon className="mr-2 size-4" />
                   Security
                 </DropdownMenuItem>
@@ -285,13 +287,16 @@ export function Header({ onOpenMobileSidebar }: HeaderProps) {
         </div>
 
         <div className="flex flex-col gap-3 md:hidden">
-          <Input
-            type="search"
-            placeholder="Search ERS..."
-            aria-label="Search"
-          />
-
           <div className="flex items-center justify-between gap-3">
+            <a
+              href="https://wankysoftware.com/founder"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-9 items-center justify-center rounded-3xl border border-input bg-background px-3 text-sm font-medium"
+            >
+              <ExternalLinkIcon className="mr-2 size-4" />
+              Founder Portal
+            </a>
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={

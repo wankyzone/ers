@@ -47,14 +47,23 @@ Generate Signed URLs
 
 ## Authentication
 
-The current backend uses the temporary `x-user-id` request header during development.
+KYC and storage requests require a verified Supabase bearer token. Applicant
+identity is derived from the token; caller-supplied `x-user-id` and role values
+are not trusted. Admin KYC routes additionally require the authenticated
+profile's `admin` role.
 
-Before production, this will be replaced with:
+## Runner KYC deployment
 
-- Supabase Authentication
-- JWT verification middleware
-- Role-based authorization
-- Admin access control
+Apply `supabase/migrations/20261129123700_secure_runner_kyc_provisioning.sql`
+through the repository's normal migration process before deploying the
+updated API and mobile app. The migration reasserts the customer-only signup
+profile trigger and RLS rules, adds service-role-only atomic KYC submission,
+approval, and rejection functions, and provisions runner records only after
+admin approval. Do not expose these functions to `authenticated` or `anon`.
+
+The mobile signup selection is stored only as `requested_role` intent; the
+database trigger always creates an unverified client profile. The website's
+customer identity migration uses the same client-only profile behavior.
 
 ---
 

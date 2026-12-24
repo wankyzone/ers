@@ -38,14 +38,23 @@ export function authorize(...allowedRoles) {
       });
     }
 
-    if (!req.user.role) {
-      return res.status(403).json({
-        success: false,
-        message: "User role is unavailable.",
-      });
-    }
+    const isAllowed = [...resolvedAllowedRoles].some((role) => {
+      if (role === "admin" || role === "super_admin") {
+        return req.user.role === role;
+      }
 
-    if (!resolvedAllowedRoles.has(req.user.role)) {
+      if (role === "client") {
+        return req.user.capabilities?.customer === true;
+      }
+
+      if (role === "runner") {
+        return req.user.capabilities?.runner === true;
+      }
+
+      return req.user.role === role;
+    });
+
+    if (!isAllowed) {
       return res.status(403).json({
         success: false,
         message: "You are not authorized to perform this action.",
@@ -58,4 +67,31 @@ export function authorize(...allowedRoles) {
 
 export function authorizeAdmin() {
   return authorize("admin");
+}
+
+export function requireAdminAal2() {
+  return function requireAdminAal2Control(req, res, next) {
+    // Server-only opt-in; disabled by default and never read from client state.
+    if (process.env.ERS_ADMIN_MFA_ENFORCEMENT_ENABLED !== "true") {
+      return next();
+    }
+
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        code: "INVALID_ACCESS_TOKEN",
+        message: "Authentication is required.",
+      });
+    }
+
+    if (req.user.aal !== "aal2") {
+      return res.status(403).json({
+        success: false,
+        code: "MFA_REQUIRED",
+        message: "Administrator MFA with AAL2 is required.",
+      });
+    }
+
+    return next();
+  };
 }

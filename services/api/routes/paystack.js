@@ -2,7 +2,7 @@ import express from 'express';
 import axios from 'axios';
 import crypto from 'crypto';
 import supabase from '../supabase.js';
-import { authenticate } from '../modules/protect/authenticate.js';
+import { authenticate, authorize } from '../modules/protect/index.js';
 
 const router = express.Router();
 
@@ -15,7 +15,7 @@ router.get('/banks', async (_req, res) => {
 /* ─────────────────────────────
    RESOLVE ACCOUNT
 ───────────────────────────── */
-router.post('/resolve-account', async (req, res) => {
+router.post('/resolve-account', authenticate, async (req, res) => {
   const { account_number, bank_code } = req.body;
 
   if (!account_number || !bank_code) {
@@ -43,21 +43,54 @@ router.post('/resolve-account', async (req, res) => {
   }
 });
 
-router.post('/resolve', async (req, res) => {
+router.post('/resolve', authenticate, async (req, res) => {
   req.url = '/resolve-account';
   return router.handle(req, res);
 });
 
-router.post('/recipient', async (req, res) => {
-  return res.json({
-    success: true,
-    message: 'Placeholder recipient created',
-    recipient_code: 'placeholder-recipient',
-    data: {
-      recipient_code: 'placeholder-recipient',
-      ...req.body,
-    },
-  });
+router.post('/recipient', authenticate, authorize('runner'), async (req, res) => {
+  const { account_number, bank_code, name } = req.body;
+
+  if (!account_number || !bank_code || !name) {
+    return res.status(400).json({
+      success: false,
+      message: 'Account number, bank code, and recipient name are required.',
+    });
+  }
+
+  if (!PAYSTACK_SECRET) {
+    return res.status(503).json({
+      success: false,
+      message: 'Payment provider is not configured.',
+    });
+  }
+
+  try {
+    const response = await axios.post(
+      'https://api.paystack.co/transferrecipient',
+      {
+        type: 'nuban',
+        name,
+        account_number,
+        bank_code,
+        currency: 'NGN',
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${PAYSTACK_SECRET}`,
+          'Content-Type': 'application/json',
+        },
+      },
+    );
+
+    return res.json(response.data);
+  } catch (error) {
+    console.error('Paystack recipient error:', error.response?.data || error.message);
+    return res.status(502).json({
+      success: false,
+      message: 'Unable to create payment recipient.',
+    });
+  }
 });
 
 router.post('/initialize', authenticate, async (req, res) => {
@@ -510,14 +543,86 @@ router.post('/webhook', async (req, res) => {
     ============================================================ */
 
     if (event.event === 'transfer.success') {
-      await supabase
+      const reference = String(event.data?.reference || '').trim();
+      if (!reference) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_TRANSFER_REFERENCE',
+          message: 'Invalid transfer reference',
+        });
+      }
+
+      const { data: transaction, error: transactionError } = await supabase
+        .from('transactions')
+        .select('id, status, type, reference')
+        .eq('reference', reference)
+        .maybeSingle();
+
+      if (transactionError) {
+        console.error('Paystack transfer lookup error:', transactionError);
+        return res.status(500).json({
+          success: false,
+          code: 'TRANSFER_LOOKUP_FAILED',
+          message: 'Unable to verify transfer transaction',
+        });
+      }
+      if (!transaction) {
+        return res.status(404).json({
+          success: false,
+          code: 'TRANSFER_TRANSACTION_NOT_FOUND',
+          message: 'Transfer transaction not found',
+        });
+      }
+      if (transaction.type !== 'withdraw') {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_TRANSFER_TRANSACTION',
+          message: 'Reference is not a withdrawal transaction',
+        });
+      }
+      if (transaction.status === 'completed') {
+        return res.json({
+          success: true,
+          code: 'DUPLICATE_TRANSFER_EVENT',
+          message: 'Transfer success already processed',
+        });
+      }
+      if (transaction.status === 'failed') {
+        return res.status(409).json({
+          success: false,
+          code: 'TRANSFER_CONFLICT',
+          message: 'Transfer was already marked failed',
+        });
+      }
+      if (transaction.status !== 'pending') {
+        return res.status(409).json({
+          success: false,
+          code: 'TRANSFER_CONFLICT',
+          message: 'Transfer status cannot be completed',
+        });
+      }
+
+      const { data: updated, error: updateError } = await supabase
         .from('transactions')
         .update({ status: 'completed' })
-        .eq('reference', event.data?.reference);
+        .eq('id', transaction.id)
+        .eq('status', 'pending')
+        .select('id')
+        .maybeSingle();
+
+      if (updateError || !updated) {
+        console.error('Paystack transfer success update error:', updateError);
+        return res.status(500).json({
+          success: false,
+          code: 'TRANSFER_UPDATE_FAILED',
+          message: 'Transfer success could not be confirmed',
+        });
+      }
 
       return res.json({
         success: true,
-        message: 'Transfer processed',
+        code: 'TRANSFER_COMPLETED',
+        message: 'Transfer success confirmed',
       });
     }
 
@@ -526,40 +631,104 @@ router.post('/webhook', async (req, res) => {
     ============================================================ */
 
     if (event.event === 'transfer.failed') {
-      const reference = event.data?.reference;
+      const reference = String(event.data?.reference || '').trim();
+      if (!reference) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_TRANSFER_REFERENCE',
+          message: 'Invalid transfer reference',
+        });
+      }
 
-      const { data: tx } = await supabase
+      const { data: tx, error: transactionError } = await supabase
         .from('transactions')
         .select('*')
         .eq('reference', reference)
-        .single();
+        .maybeSingle();
 
-      if (tx) {
-        const { data: wallet } = await supabase
-          .from('wallets')
-          .select('*')
-          .eq('user_id', tx.user_id)
-          .single();
-
-        if (wallet) {
-          await supabase
-            .from('wallets')
-            .update({
-              available_balance:
-                Number(wallet.available_balance || 0) + Number(tx.amount || 0),
-            })
-            .eq('user_id', tx.user_id);
-        }
-
-        await supabase
-          .from('transactions')
-          .update({ status: 'failed' })
-          .eq('id', tx.id);
+      if (transactionError) {
+        console.error('Paystack transfer failure lookup error:', transactionError);
+        return res.status(500).json({
+          success: false,
+          code: 'TRANSFER_LOOKUP_FAILED',
+          message: 'Unable to verify transfer transaction',
+        });
+      }
+      if (!tx) {
+        return res.status(404).json({
+          success: false,
+          code: 'TRANSFER_TRANSACTION_NOT_FOUND',
+          message: 'Transfer transaction not found',
+        });
+      }
+      if (tx.type !== 'withdraw') {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_TRANSFER_TRANSACTION',
+          message: 'Reference is not a withdrawal transaction',
+        });
+      }
+      if (tx.status === 'failed') {
+        return res.json({
+          success: true,
+          code: 'DUPLICATE_TRANSFER_EVENT',
+          message: 'Transfer failure already processed',
+        });
+      }
+      if (tx.status === 'completed') {
+        return res.status(409).json({
+          success: false,
+          code: 'TRANSFER_CONFLICT',
+          message: 'Transfer was already marked completed',
+        });
+      }
+      if (tx.status !== 'pending') {
+        return res.status(409).json({
+          success: false,
+          code: 'TRANSFER_CONFLICT',
+          message: 'Transfer status cannot be failed',
+        });
       }
 
-      return res.json({
-        success: true,
-        message: 'Transfer failure processed',
+      if (!tx.user_id) {
+        return res.status(500).json({
+          success: false,
+          code: 'TRANSFER_OWNER_MISSING',
+          message: 'Transfer owner cannot be confirmed',
+        });
+      }
+
+      const { data: wallet, error: walletError } = await supabase
+        .from('wallets')
+        .select('id')
+        .eq('user_id', tx.user_id)
+        .maybeSingle();
+
+      if (walletError) {
+        console.error('Paystack failed transfer wallet lookup error:', walletError);
+        return res.status(500).json({
+          success: false,
+          code: 'TRANSFER_WALLET_LOOKUP_FAILED',
+          message: 'Transfer wallet could not be verified',
+        });
+      }
+      if (!wallet) {
+        return res.status(409).json({
+          success: false,
+          code: 'TRANSFER_WALLET_MISSING',
+          message: 'Transfer wallet could not be confirmed',
+        });
+      }
+
+      /*
+       * The existing schema has no atomic transfer-failure RPC. Refunding and
+       * marking the ledger failed in separate statements could partially
+       * mutate funds or refund twice. Fail safely until an atomic RPC exists.
+       */
+      return res.status(501).json({
+        success: false,
+        code: 'TRANSFER_FAILURE_NOT_ATOMIC',
+        message: 'Transfer failure cannot be safely finalized',
       });
     }
 

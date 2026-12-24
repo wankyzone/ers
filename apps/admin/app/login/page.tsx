@@ -4,6 +4,10 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { getSupabaseClient } from "@/lib/supabase";
+import { setAuthToken } from "@/lib/api/auth";
+import { request } from "@/lib/api/request";
+import { getAdminMfaState } from "@/lib/admin-mfa.mjs";
+import { submitAdminLogin } from "@/lib/admin-login.mjs";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -14,24 +18,44 @@ export default function LoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError(null);
-    setIsSubmitting(true);
 
-    const supabase = getSupabaseClient();
+    await submitAdminLogin({
+      authenticate: async () => {
+        const supabase = getSupabaseClient();
+        const { data, error: signInError } =
+          await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
+        if (signInError || !data.session) {
+          throw new Error("Sign-in failed");
+        }
+        return data.session;
+      },
+      verifyAdminIdentity: () =>
+        request<{ success: boolean; data?: { role: string } }>("/api/admin/me"),
+      getMfaRoute: async (accessToken: string) => {
+        const supabase = getSupabaseClient();
+        const { data: factorsData, error: factorsError } =
+          await supabase.auth.mfa.listFactors();
+        if (factorsError) throw factorsError;
 
-    const { error: signInError } =
-      await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
+        const assurance =
+          await supabase.auth.mfa.getAuthenticatorAssuranceLevel(accessToken);
+        if (assurance.error) throw assurance.error;
 
-    if (signInError) {
-      setError(signInError.message);
-      setIsSubmitting(false);
-      return;
-    }
-
-    router.replace("/dashboard");
+        return getAdminMfaState(factorsData, assurance.data).route;
+      },
+      setAuthToken,
+      signOut: async () => {
+        const { error: signOutError } =
+          await getSupabaseClient().auth.signOut();
+        if (signOutError) throw signOutError;
+      },
+      navigate: (route: string) => router.replace(route),
+      setError,
+      setIsSubmitting,
+    });
   }
 
   return (

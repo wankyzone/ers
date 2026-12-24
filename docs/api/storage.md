@@ -1,216 +1,55 @@
-# Storage API
+# KYC Document Storage API
 
-## Overview
-
-The Storage API is responsible for securely uploading and retrieving runner verification documents for the ERS (Errand Runner System) KYC workflow.
-
-All uploaded documents are stored in a private Supabase Storage bucket. Only the storage object paths are persisted in the database. Document access is provided through short-lived signed URLs generated on demand.
-
----
-
-## Endpoint
-
-### Upload Runner Documents
+## Upload runner documents
 
 **POST** `/api/storage/upload`
 
-Uploads the required KYC documents for a runner.
+Accepts `multipart/form-data` for the authenticated user's own pending KYC
+application. The API requires a valid Supabase access token and derives
+ownership from the verified token. `x-user-id` is ignored and must not be used
+as an authority.
 
----
+### Request
 
-## Authentication
-
-> **Current Implementation**
-
-Authentication is temporarily handled using the `x-user-id` request header during backend development.
-
-| Header | Required | Description |
-|---------|----------|-------------|
-| `x-user-id` | Yes | The authenticated user's ID. |
-
-> **Future Improvement**
->
-> This header will be replaced with Supabase JWT authentication before production.
-
----
-
-## Content Type
-
-```
-multipart/form-data
+```http
+Authorization: Bearer <supabase-access-token>
+Content-Type: multipart/form-data
 ```
 
----
+At least one file is required. Each field accepts one file:
 
-## Form Fields
+| Field | Document |
+|---|---|
+| `nin` | National identity document |
+| `proofOfAddress` | Proof of address |
+| `selfie` | Applicant selfie |
 
-| Field | Required | Description |
-|--------|----------|-------------|
-| `nin` | Yes | National Identification Number document |
-| `proofOfAddress` | Yes | Proof of residence document |
-| `selfie` | Yes | Selfie photograph for identity verification |
+Allowed types are JPEG, PNG, WebP, and PDF. Each file is limited to 5 MB.
+The API checks both the declared MIME type and the file signature before
+writing to private storage. Only the authenticated applicant's pending KYC
+record can receive the resulting object paths.
 
----
-
-## Supported File Types
-
-The following MIME types are accepted:
-
-- image/jpeg
-- image/png
-- image/webp
-- application/pdf
-
-Any other file type will be rejected.
-
----
-
-## File Size Limit
-
-Maximum size per uploaded file:
-
-```
-5 MB
-```
-
----
-
-## Success Response
+### Response
 
 **HTTP 200**
 
 ```json
 {
   "success": true,
-  "message": "Documents uploaded successfully.",
-  "data": {
-    "kycId": "uuid",
-    "documents": {
-      "nin": "...",
-      "proofOfAddress": "...",
-      "selfie": "..."
-    }
-  }
+  "message": "Documents uploaded successfully."
 }
 ```
 
-> **Note**
->
-> The database stores storage object paths rather than public URLs.
+### Errors
 
----
+- `400`: unsupported field/type, invalid file signature, file too large, or no
+  pending application.
+- `401`: missing, invalid, or expired Supabase access token.
+- `403`: authenticated role is not eligible to submit documents.
+- `500`: storage/database failure. Internal provider details are not returned.
 
-## Error Responses
+## Administrator document access
 
-### Missing User Header
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "Missing x-user-id header."
-}
-```
-
----
-
-### Unsupported File Type
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "Unsupported file type."
-}
-```
-
----
-
-### File Too Large
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "File too large."
-}
-```
-
----
-
-### Upload Failure
-
-**HTTP 500**
-
-```json
-{
-  "success": false,
-  "message": "Unable to upload document at this time."
-}
-```
-
-Internal storage provider errors are intentionally not exposed to API consumers.
-
----
-
-## Example Request
-
-```bash
-curl -X POST http://localhost:4000/api/storage/upload \
-  -H "x-user-id: USER_UUID" \
-  -F "nin=@nin.pdf" \
-  -F "proofOfAddress=@utility-bill.pdf" \
-  -F "selfie=@selfie.jpg"
-```
-
----
-
-## Storage Flow
-
-```
-Client
-    │
-    ▼
-POST /api/storage/upload
-    │
-    ▼
-Validate Request
-    │
-    ▼
-Validate File Type
-    │
-    ▼
-Validate File Size
-    │
-    ▼
-Upload to Private Storage Bucket
-    │
-    ▼
-Persist Storage Object Paths
-    │
-    ▼
-Return Success Response
-```
-
----
-
-## Security Notes
-
-- All documents are stored in a private Supabase Storage bucket.
-- Storage object paths are persisted instead of signed URLs.
-- Signed URLs are generated only when an authorized administrator requests access.
-- Upload validation includes file type restrictions and maximum file size limits.
-- User-facing errors do not expose internal storage provider details.
-
----
-
-## Future Improvements
-
-- Replace `x-user-id` with Supabase JWT authentication.
-- Add role-based authorization middleware.
-- Introduce malware scanning for uploaded files.
-- Add image optimization and compression.
-- Support resumable uploads for large documents.
+Admins retrieve short-lived signed URLs through
+`GET /api/admin/kyc/:id/documents`. This review path remains separate from
+applicant uploads and requires an administrator session.

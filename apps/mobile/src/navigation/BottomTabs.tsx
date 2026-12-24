@@ -9,6 +9,8 @@ import ClientScreen from '../../screens/ClientScreen';
 import RunnerScreen from '../../screens/RunnerScreen';
 import WalletScreen from '../../screens/WalletScreen';
 import ProfileScreen from '../../screens/ProfileScreen';
+import { useAuth } from '../context/AuthContext';
+import { canAccessRunnerTab } from './runnerApplicationState';
 
 // ─────────────────────────────────────────
 // TYPES
@@ -29,6 +31,7 @@ const Tab = createBottomTabNavigator<RootTabParamList>();
 
 export default function BottomTabs() {
   const insets = useSafeAreaInsets();
+  const { runnerApplicationStatus } = useAuth();
 
   return (
     <Tab.Navigator
@@ -50,7 +53,9 @@ export default function BottomTabs() {
     >
       {/* MAIN TABS */}
       <Tab.Screen name="Client" component={ClientScreen} />
-      <Tab.Screen name="Runner" component={RunnerScreen} />
+      {canAccessRunnerTab(runnerApplicationStatus) && (
+        <Tab.Screen name="Runner" component={RunnerScreen} />
+      )}
       <Tab.Screen name="Wallet" component={WalletScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>

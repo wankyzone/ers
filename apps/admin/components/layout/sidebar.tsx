@@ -15,6 +15,7 @@ import {
 import { navigation } from "@/lib/navigation"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
+import { ExternalLinkIcon } from "lucide-react"
 
 const navigationIcons: Record<string, typeof HomeIcon> = {
   Dashboard: HomeIcon,
@@ -77,6 +78,15 @@ export function Sidebar() {
         <p className="mt-2 leading-6">
           Review system workflows, manage users, and keep ERS operations running smoothly.
         </p>
+        <a
+          href="https://wankysoftware.com/founder"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-4 flex items-center gap-2 font-medium text-foreground underline-offset-4 hover:underline"
+        >
+          <ExternalLinkIcon className="size-4" />
+          Wanky Founder Portal
+        </a>
       </div>
     </aside>
   )

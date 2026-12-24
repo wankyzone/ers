@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { authenticate, authorizeAdmin } from '../modules/protect/index.js';
+import { authenticate, authorizeAdmin, requireAdminAal2 } from '../modules/protect/index.js';
 import {
   getAdminClientActivity,
   getAdminClientById,
@@ -9,7 +9,7 @@ import {
 
 const router = express.Router();
 
-router.get('/', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const {
       search = '',
@@ -41,7 +41,7 @@ router.get('/', authenticate, authorizeAdmin(), async (req, res) => {
   }
 });
 
-router.get('/:id/activity', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/:id/activity', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const { page = '1', limit = '20' } = req.query;
 
@@ -64,7 +64,7 @@ router.get('/:id/activity', authenticate, authorizeAdmin(), async (req, res) => 
   }
 });
 
-router.get('/:id', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/:id', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const client = await getAdminClientById(req.params.id);
 

@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { authenticate, authorizeAdmin } from '../modules/protect/index.js';
+import { authenticate, authorizeAdmin, requireAdminAal2 } from '../modules/protect/index.js';
 import {
   getAdminProfile,
   updateAdminProfile,
@@ -8,7 +8,7 @@ import {
 
 const router = express.Router();
 
-router.get('/profile', authenticate, authorizeAdmin(), getAdminProfile);
-router.patch('/profile', authenticate, authorizeAdmin(), updateAdminProfile);
+router.get('/profile', authenticate, authorizeAdmin(), requireAdminAal2(), getAdminProfile);
+router.patch('/profile', authenticate, authorizeAdmin(), requireAdminAal2(), updateAdminProfile);
 
 export default router;

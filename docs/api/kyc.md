@@ -1,322 +1,114 @@
-# KYC API
+# Runner Application and KYC API
 
-## Overview
+## Runner registration
 
-The KYC (Know Your Customer) API manages the runner verification process in ERS.
+The mobile signup choice is application intent only. Signup metadata is not
+used to assign application roles: new accounts receive a `client` profile with
+`verified = false`. Completing KYC creates or updates a pending runner
+application; it does not grant runner access.
 
-Before a runner can begin accepting errands, they must complete identity verification. The verification process creates a pending KYC profile that is later updated when the required documents are uploaded through the Storage API.
-
----
-
-## Endpoint
-
-### Start Runner Verification
+## Submit or update an application
 
 **POST** `/api/kyc/verify`
 
-Creates a pending KYC verification record for the authenticated runner.
+Requires a valid Supabase access token. The API derives the applicant ID from
+that token and accepts client or legacy runner profiles that are not verified.
+Do not send a user ID or role in the body.
 
----
+### Request
 
-## Authentication
-
-> **Current Implementation**
-
-Authentication is temporarily handled using the `x-user-id` request header during backend development.
-
-| Header | Required | Description |
-|---------|----------|-------------|
-| `x-user-id` | Yes | The authenticated user's ID. |
-
-> **Future Improvement**
->
-> The `x-user-id` header will be replaced with Supabase JWT authentication before production.
-
----
-
-## Request Body
-
-**Content-Type**
-
-```text
-application/json
+```http
+Authorization: Bearer <supabase-access-token>
+Content-Type: application/json
 ```
-
-### Example Request
 
 ```json
 {
-  "fullName": "Test Runner",
-  "phone": "08012345678",
+  "full_name": "Alex Runner",
+  "phone": "+234 801 234 5678",
   "bvn": "12345678901",
-  "bankCode": "058",
-  "accountNumber": "1234567890",
-  "accountName": "Test Runner"
+  "bank_code": "058",
+  "account_number": "0123456789",
+  "account_name": "Alex Runner"
 }
 ```
 
-### Required Fields
+All six fields are required. The server validates the canonical snake_case
+contract, phone format, 11-digit BVN and 10-digit account number. Additional
+fields, including caller-supplied identity or role fields, are rejected.
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `fullName` | string | Yes | Runner's full legal name. |
-| `phone` | string | Yes | Runner's phone number. |
-| `bvn` | string | Yes | Bank Verification Number. |
-| `bankCode` | string | Yes | Bank code. |
-| `accountNumber` | string | Yes | Bank account number. |
-| `accountName` | string | Yes | Bank account holder's name. |
-
-> **Note**
->
-> The request schema should always match the backend implementation. Update this document whenever the API changes.
-
----
-
-## Success Response
+### Response
 
 **HTTP 200**
 
 ```json
 {
   "success": true,
-  "message": "KYC profile created successfully.",
+  "message": "KYC application submitted successfully.",
   "data": {
-    "id": "ea002038-8cdb-48bd-92eb-2820d9e81f23",
-    "user_id": "223e4567-e89b-42d3-a456-426614174001",
-    "full_name": "Test Runner",
-    "phone": "08012345678",
-    "bvn": "12345678901",
-    "bank_code": "058",
-    "account_number": "1234567890",
-    "account_name": "Test Runner",
-    "status": "pending",
-    "created_at": "2026-07-22T10:14:40.119018Z",
-    "rejection_reason": null,
-    "rejected_at": null,
-    "nin_document_url": null,
-    "proof_of_address_url": null,
-    "selfie_url": null
+    "user_id": "<authenticated-user-id>",
+    "status": "pending"
   }
 }
 ```
 
----
+The submission RPC serializes concurrent applications and preserves the
+existing policy that approved applications cannot be changed and rejected
+applications require support review before resubmission.
 
-## Error Responses
+### Errors
 
-### Missing Authentication Header
+- `400`: invalid payload, ineligible/verified account, or application cannot
+  be changed.
+- `401`: missing, invalid, or expired Supabase access token.
+- `403`: account role is not eligible to apply.
+- `500`: unexpected database or service failure.
 
-**HTTP 401**
+## Application lifecycle
 
-```json
-{
-  "success": false,
-  "message": "Missing x-user-id header."
-}
-```
+1. Register and authenticate. The profile remains a client and unverified.
+2. Submit the KYC payload.
+3. Upload at least one supporting document through
+   [the Storage API](./storage.md).
+4. An authenticated administrator approves or rejects the pending application.
+5. Approval atomically verifies the profile, preserves its customer role, and
+   provisions the corresponding `public.users` and unavailable `runners`
+   records. Runner API capability is derived from the verified profile,
+   approved KYC application, and provisioned runner record.
 
----
+The KYC endpoint cannot set `profiles.role`, `profiles.verified`, or create
+runner records.
 
-### User Not Found
+## Read application status
 
-**HTTP 400**
+**GET** `/api/kyc/status`
 
-```json
-{
-  "success": false,
-  "message": "User not found"
-}
-```
+Requires a valid Supabase access token. The API derives the user ID from the
+verified token and returns only that account's application state. It does not
+return identity, banking, or document fields.
 
----
-
-### Missing Required Fields
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "Missing required KYC fields."
-}
-```
-
----
-
-### Already Approved
-
-**HTTP 400**
+Possible `status` values are `not_applied`, `pending`, `approved`, and
+`rejected`. A rejection response may include `rejection_reason` and
+`rejected_at`. The response also includes server-derived `capabilities`:
 
 ```json
 {
-  "success": false,
-  "message": "KYC has already been approved and cannot be modified."
+  "status": "approved",
+  "capabilities": {
+    "customer": true,
+    "runner": true
+  }
 }
 ```
 
----
+Runner capability remains false until the backend confirms all three trusted
+records. The mobile app uses this response to gate runner navigation; backend
+authorization independently enforces the same capability.
 
-### Previously Rejected
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "KYC was rejected. Please contact support before resubmitting."
-}
-```
-
----
-
-### Failed to Check Existing KYC
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "Failed to check existing KYC."
-}
-```
-
----
-
-### Failed to Submit KYC
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "Failed to submit KYC."
-}
-```
-
----
-
-### Failed to Update KYC
-
-**HTTP 400**
-
-```json
-{
-  "success": false,
-  "message": "Failed to update KYC."
-}
-```
-
----
-
-### Internal Server Error
-
-**HTTP 500**
-
-```json
-{
-  "success": false,
-  "message": "Internal server error."
-}
-```
-
----
-
-## Example Request
-
-```bash
-curl -X POST http://localhost:3000/api/kyc/verify \
-  -H "Content-Type: application/json" \
-  -H "x-user-id: 223e4567-e89b-42d3-a456-426614174001" \
-  -d '{
-    "fullName":"Test Runner",
-    "phone":"08012345678",
-    "bvn":"12345678901",
-    "bankCode":"058",
-    "accountNumber":"1234567890",
-    "accountName":"Test Runner"
-  }'
-```
-
----
-
-## Verification Flow
-
-```text
-Client
-    │
-    ▼
-POST /api/kyc/verify
-    │
-    ▼
-Validate User
-    │
-    ▼
-Validate Required Fields
-    │
-    ▼
-Check Existing KYC
-    │
-    ├───────────────┐
-    ▼               │
-Create New KYC      │
-    │               │
-    ▼               │
-Return KYC Profile  │
-                    │
-Existing Pending? ──┘
-        │
-        ▼
-Update Existing KYC
-        │
-        ▼
-Return Updated Profile
-        │
-        ▼
-Client Uploads Documents
-        │
-        ▼
-Storage API
-```
-
----
-
-## KYC Status Lifecycle
-
-| Status | Description |
-|---------|-------------|
-| `pending` | Verification has been submitted and is awaiting review. |
-| `approved` | Runner has been verified and can begin accepting errands. |
-| `rejected` | Verification failed and requires manual resubmission after contacting support. |
-
----
-
-## Relationship with the Storage API
-
-The KYC API works together with the Storage API.
-
-1. Create a pending KYC profile using `/api/kyc/verify`.
-2. Upload supporting documents using `/api/storage/upload`.
-3. Store the uploaded document paths in the KYC profile.
-4. Allow administrators to retrieve signed document URLs.
-5. Approve or reject the runner's verification.
-
----
-
-## Security Notes
-
-- Only authenticated users can create or update their own KYC profile.
-- KYC profiles are always associated with the authenticated user.
-- Sensitive documents are uploaded through the Storage API, not this endpoint.
-- Internal database errors are never exposed beyond generic API messages.
-- Private document URLs are generated using signed URLs.
-
----
-
-## Future Improvements
-
-- Replace `x-user-id` with Supabase JWT authentication.
-- Add request schema validation using Zod or Joi.
-- Introduce centralized error handling middleware.
-- Record KYC audit history.
-- Notify runners when verification status changes.
-- Add API versioning.
+The capability migration has not been applied. The branch also contains
+unapplied prerequisite migrations for profile names, atomic errand locations,
+and runner KYC provisioning. Apply and verify those migrations in timestamp
+order, followed by
+`20261129130000_preserve_customer_runner_capabilities.sql`, only through the
+approved deployment process before relying on the updated approval and
+acceptance behavior.

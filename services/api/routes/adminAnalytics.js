@@ -1,11 +1,11 @@
 import express from 'express';
 
-import { authenticate, authorizeAdmin } from '../modules/protect/index.js';
+import { authenticate, authorizeAdmin, requireAdminAal2 } from '../modules/protect/index.js';
 import { getAnalyticsOverview } from '../services/analyticsService.js';
 
 const router = express.Router();
 
-router.get('/overview', authenticate, authorizeAdmin(), async (req, res) => {
+router.get('/overview', authenticate, authorizeAdmin(), requireAdminAal2(), async (req, res) => {
   try {
     const { range = '30d' } = req.query;
 

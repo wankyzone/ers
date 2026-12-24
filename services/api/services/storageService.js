@@ -47,35 +47,37 @@ export async function uploadRunnerDocuments(userId, files) {
     );
   }
 
-  const updated = await updateDocumentPaths(
-    kyc.id,
-    paths
-  );
+  await updateDocumentPaths(kyc.id, paths);
 
   return {
     success: true,
     message: "Documents uploaded successfully.",
-    kyc: updated,
   };
 }
 
 export async function getRunnerDocuments(kycId) {
   const kyc = await getKycById(kycId);
+  const generateDocumentUrl = async (path) => {
+    if (typeof path !== "string" || !path.trim()) return null;
+    try {
+      return await generateSignedUrl(path);
+    } catch {
+      return null;
+    }
+  };
+
+  const [nin, proofOfAddress, selfie] = await Promise.all([
+    generateDocumentUrl(kyc.nin_document_url),
+    generateDocumentUrl(kyc.proof_of_address_url),
+    generateDocumentUrl(kyc.selfie_url),
+  ]);
+  const availableCount = [nin, proofOfAddress, selfie].filter(Boolean).length;
 
   return {
-    success: true,
-    data: {
-      nin: kyc.nin_document_url
-        ? await generateSignedUrl(kyc.nin_document_url)
-        : null,
-
-      proofOfAddress: kyc.proof_of_address_url
-        ? await generateSignedUrl(kyc.proof_of_address_url)
-        : null,
-
-      selfie: kyc.selfie_url
-        ? await generateSignedUrl(kyc.selfie_url)
-        : null,
-    },
+    success: availableCount > 0,
+    data: { nin, proofOfAddress, selfie },
+    ...(availableCount === 0
+      ? { message: "No supporting documents are currently accessible." }
+      : {}),
   };
 }

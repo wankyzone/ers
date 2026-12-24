@@ -61,7 +61,7 @@ export default function RunnersPage() {
     }, api),
   );
 
-  const runners = data?.runners ?? [];
+  const runners = useMemo(() => data?.runners ?? [], [data?.runners]);
   const totalPages = data?.totalPages ?? 1;
 
   const selectedRunner = useMemo(() => {
