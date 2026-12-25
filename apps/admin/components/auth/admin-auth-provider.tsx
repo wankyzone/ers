@@ -64,6 +64,7 @@ export function AdminAuthProvider({ children }: AdminAuthProviderProps) {
               }),
             isCurrent,
             setAuthToken,
+            sessionToken: token,
             signOut: (sessionToken: string) =>
               getSupabaseClient().auth.admin.signOut(sessionToken, "local"),
             onFailure: (redirectTo: string) => {
