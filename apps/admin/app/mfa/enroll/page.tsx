@@ -147,7 +147,19 @@ export default function AdminMfaEnrollPage() {
         if (status === 401) {
           await redirectExpiredSession(effect.isCurrent);
         } else if (effect.isCurrent()) {
-          setError("Unable to prepare administrator MFA. Please retry.");
+          const message =
+            caught instanceof Error ? caught.message : "";
+          if (message === "ERS_ADMIN_MFA_PENDING_FACTOR_AMBIGUOUS") {
+            setError(
+              "More than one unfinished ERS administrator setup was found. Contact support before continuing.",
+            );
+          } else if (message === "ERS_ADMIN_MFA_CONFLICT_UNRESOLVED") {
+            setError(
+              "An existing ERS administrator setup conflicts with enrollment, but it could not be recovered safely. Retry later or contact support; no factor was removed.",
+            );
+          } else {
+            setError("Unable to prepare administrator MFA. Please retry.");
+          }
         }
       } finally {
         if (effect.isCurrent()) setLoading(false);
@@ -370,11 +382,25 @@ export default function AdminMfaEnrollPage() {
             ) : null}
 
             {resumedPendingFactor && !secret ? (
-              <p className="text-sm text-muted-foreground">
-                This setup was already started. Use the authenticator configured
-                during the earlier attempt. For a lost setup secret, contact
-                support rather than creating another factor.
-              </p>
+              <div className="space-y-2 rounded-md border p-3">
+                <h2 className="font-medium">Existing MFA setup detected</h2>
+                <p className="text-sm text-muted-foreground">
+                  An unfinished administrator authenticator setup already
+                  exists.
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  If you still have access to your original authenticator and
+                  its setup secret has not been exposed, you can continue
+                  verification.
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  If you have lost access or believe the setup secret has been
+                  compromised, contact support to securely restart enrollment.
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Self-service enrollment reset is currently unavailable.
+                </p>
+              </div>
             ) : null}
 
             {factorId ? (
