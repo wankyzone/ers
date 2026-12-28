@@ -3,6 +3,44 @@ export interface AdminMfaSession {
   user?: { id: string };
 }
 
+export interface AdminMfaFactor {
+  id: string;
+  friendly_name?: string;
+  factor_type: "totp" | "phone" | "webauthn";
+  status: "verified" | "unverified";
+  created_at: string;
+  updated_at: string;
+  last_challenged_at?: string;
+}
+
+export type AdminMfaVerifiedTotpFactor = Omit<
+  AdminMfaFactor,
+  "factor_type" | "status"
+> & {
+  factor_type: "totp";
+  status: "verified";
+};
+
+export interface AdminMfaFactorListResponse {
+  data?: {
+    all: AdminMfaFactor[];
+    totp: AdminMfaVerifiedTotpFactor[];
+    phone: Array<
+      Omit<AdminMfaFactor, "factor_type" | "status"> & {
+        factor_type: "phone";
+        status: "verified";
+      }
+    >;
+    webauthn: Array<
+      Omit<AdminMfaFactor, "factor_type" | "status"> & {
+        factor_type: "webauthn";
+        status: "verified";
+      }
+    >;
+  } | null;
+  error?: unknown;
+}
+
 export type AdminMfaIdentityResult =
   | { kind: "authorized"; session: AdminMfaSession }
   | { kind: "redirect"; route: "/login" | "/unauthorized" }
@@ -26,7 +64,7 @@ export function clearAdminMfaSession(options: {
 }): Promise<boolean>;
 
 export type TotpEnrollmentResult =
-  | { kind: "verified"; factor: { id: string; status: string } }
+  | { kind: "verified"; factor: AdminMfaVerifiedTotpFactor }
   | {
       kind: "ready";
       factorId: string;
@@ -44,10 +82,7 @@ export type TotpEnrollmentResult =
     };
 
 export function createTotpEnrollmentChallenge(options: {
-  listFactors: () => Promise<{
-    data?: { totp?: Array<{ id: string; status: string }> } | null;
-    error?: unknown;
-  }>;
+  listFactors: () => Promise<AdminMfaFactorListResponse>;
   enroll: () => Promise<{
     data?: { id: string; totp: { qr_code: string; secret: string } } | null;
     error?: unknown;
@@ -68,10 +103,7 @@ export type VerifiedTotpChallengeResult =
   { kind: "enroll" } | { kind: "ready"; factorId: string; challengeId: string };
 
 export function createVerifiedTotpChallenge(options: {
-  listFactors: () => Promise<{
-    data?: { totp?: Array<{ id: string; status: string }> } | null;
-    error?: unknown;
-  }>;
+  listFactors: () => Promise<AdminMfaFactorListResponse>;
   challenge: (
     factorId: string,
   ) => Promise<{ data?: { id: string } | null; error?: unknown }>;
@@ -88,10 +120,7 @@ export type AdminEnrollmentCompletionResult =
 export function completeAdminMfaEnrollment(options: {
   getSession: () => Promise<AdminMfaSession | null>;
   setAuthToken: (token: string | null) => void;
-  listFactors: () => Promise<{
-    data?: { totp?: Array<{ id: string; status: string }> } | null;
-    error?: unknown;
-  }>;
+  listFactors: () => Promise<AdminMfaFactorListResponse>;
   verifyCode: () => Promise<{ error?: unknown } | void>;
   getAssurance: (
     accessToken: string,

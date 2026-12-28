@@ -9,6 +9,98 @@ function isExpiredSession(error) {
   return getStatus(error) === 401;
 }
 
+function getErrorCode(error) {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return null;
+  }
+  return typeof error.code === "string" ? error.code : null;
+}
+
+function isMfaFactor(factor) {
+  return (
+    typeof factor === "object" &&
+    factor !== null &&
+    typeof factor.id === "string" &&
+    factor.id.length > 0 &&
+    typeof factor.created_at === "string" &&
+    typeof factor.updated_at === "string" &&
+    (factor.factor_type === "totp" ||
+      factor.factor_type === "phone" ||
+      factor.factor_type === "webauthn") &&
+    (factor.status === "verified" || factor.status === "unverified") &&
+    (factor.friendly_name === undefined ||
+      typeof factor.friendly_name === "string")
+  );
+}
+
+function sameMfaFactor(first, second) {
+  if (!second) return false;
+  return (
+    first.id === second.id &&
+    first.factor_type === second.factor_type &&
+    first.status === second.status &&
+    first.friendly_name === second.friendly_name &&
+    first.created_at === second.created_at &&
+    first.updated_at === second.updated_at &&
+    first.last_challenged_at === second.last_challenged_at
+  );
+}
+
+function hasConsistentFactorCollections(data) {
+  const allIds = new Set(data.all.map((factor) => factor.id));
+  if (allIds.size !== data.all.length) return false;
+
+  for (const [type, listedFactors] of [
+    ["totp", data.totp],
+    ["phone", data.phone],
+    ["webauthn", data.webauthn],
+  ]) {
+    const verifiedFactors = data.all.filter(
+      (factor) =>
+        factor.factor_type === type && factor.status === "verified",
+    );
+    if (listedFactors.length !== verifiedFactors.length) return false;
+
+    const listedById = new Map(
+      listedFactors.map((factor) => [factor.id, factor]),
+    );
+    if (listedById.size !== listedFactors.length) return false;
+
+    if (
+      !verifiedFactors.every((factor) =>
+        sameMfaFactor(factor, listedById.get(factor.id)),
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function readMfaFactors(result) {
+  if (!result || typeof result !== "object") {
+    throw new Error("Invalid MFA factor list response");
+  }
+  if (result.error) throw result.error;
+
+  const data = result.data;
+  if (
+    !data ||
+    !Array.isArray(data.all) ||
+    !Array.isArray(data.totp) ||
+    !Array.isArray(data.phone) ||
+    !Array.isArray(data.webauthn) ||
+    !data.all.every(isMfaFactor) ||
+    !data.totp.every(isMfaFactor) ||
+    !data.phone.every(isMfaFactor) ||
+    !data.webauthn.every(isMfaFactor) ||
+    !hasConsistentFactorCollections(data)
+  ) {
+    throw new Error("Invalid MFA factor list response");
+  }
+  return data;
+}
+
 async function signOutSafely(signOut) {
   try {
     const result = await signOut();
@@ -90,23 +182,33 @@ export async function createTotpEnrollmentChallenge({
   enroll,
   challenge,
 }) {
-  const factors = await listFactors();
-  if (factors.error) throw factors.error;
+  async function routeExistingFactor(factors) {
+    const verified = factors.all.find(
+      (factor) =>
+        factor.factor_type === "totp" && factor.status === "verified",
+    );
+    if (verified) return { kind: "verified", factor: verified };
 
-  const totpFactors = factors.data?.totp ?? [];
-  const verified = totpFactors.find((factor) => factor.status === "verified");
-  if (verified) return { kind: "verified", factor: verified };
+    const pending = factors.all.filter(
+      (factor) =>
+        factor.factor_type === "totp" &&
+        factor.status === "unverified" &&
+        factor.friendly_name === "ERS Administrator",
+    );
+    if (pending.length > 1) {
+      throw new Error("ERS_ADMIN_MFA_PENDING_FACTOR_AMBIGUOUS");
+    }
+    if (pending.length === 0) return null;
 
-  const pending = totpFactors.find((factor) => factor.status === "unverified");
-  if (pending) {
+    const factor = pending[0];
     try {
-      const challengeResult = await challenge(pending.id);
+      const challengeResult = await challenge(factor.id);
       if (challengeResult.error || !challengeResult.data) {
         throw challengeResult.error ?? new Error("Challenge unavailable");
       }
       return {
         kind: "ready",
-        factorId: pending.id,
+        factorId: factor.id,
         challengeId: challengeResult.data.id,
         qrCode: null,
         secret: null,
@@ -116,7 +218,7 @@ export async function createTotpEnrollmentChallenge({
       if (isExpiredSession(error)) throw error;
       return {
         kind: "challenge-failed",
-        factorId: pending.id,
+        factorId: factor.id,
         qrCode: null,
         secret: null,
         resumed: true,
@@ -124,12 +226,53 @@ export async function createTotpEnrollmentChallenge({
     }
   }
 
-  const enrolled = await enroll();
-  if (enrolled.error || !enrolled.data) {
-    throw enrolled.error ?? new Error("Enrollment unavailable");
+  async function recoverEnrollmentConflict() {
+    let updatedFactors;
+    try {
+      updatedFactors = readMfaFactors(await listFactors());
+    } catch (error) {
+      if (isExpiredSession(error)) throw error;
+      throw new Error("ERS_ADMIN_MFA_CONFLICT_UNRESOLVED");
+    }
+
+    const recovered = await routeExistingFactor(updatedFactors);
+    if (recovered) return recovered;
+    throw new Error("ERS_ADMIN_MFA_CONFLICT_UNRESOLVED");
+  }
+
+  const factors = readMfaFactors(await listFactors());
+  const existing = await routeExistingFactor(factors);
+  if (existing) return existing;
+
+  let enrolled;
+  try {
+    enrolled = await enroll();
+  } catch (error) {
+    if (getErrorCode(error) !== "mfa_factor_name_conflict") throw error;
+    return recoverEnrollmentConflict();
+  }
+  if (enrolled?.error) {
+    if (getErrorCode(enrolled.error) !== "mfa_factor_name_conflict") {
+      throw enrolled.error;
+    }
+    return recoverEnrollmentConflict();
+  }
+  if (!enrolled?.data) {
+    throw new Error("Enrollment unavailable");
   }
 
   const { id: factorId, totp } = enrolled.data;
+  if (
+    typeof factorId !== "string" ||
+    factorId.length === 0 ||
+    !totp ||
+    typeof totp.qr_code !== "string" ||
+    totp.qr_code.trim().length === 0 ||
+    typeof totp.secret !== "string" ||
+    totp.secret.trim().length === 0
+  ) {
+    throw new Error("Invalid MFA enrollment response");
+  }
   try {
     const challengeResult = await challenge(factorId);
     if (challengeResult.error || !challengeResult.data) {

@@ -11,6 +11,36 @@ import {
   retryTotpChallenge,
 } from "./admin-mfa-page-flow.mjs";
 
+function factor(id, factor_type, status, friendly_name) {
+  return {
+    id,
+    factor_type,
+    status,
+    friendly_name,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+function factorList(...all) {
+  return {
+    data: {
+      all,
+      totp: all.filter(
+        (item) => item.factor_type === "totp" && item.status === "verified",
+      ),
+      phone: all.filter(
+        (item) => item.factor_type === "phone" && item.status === "verified",
+      ),
+      webauthn: all.filter(
+        (item) =>
+          item.factor_type === "webauthn" && item.status === "verified",
+      ),
+    },
+    error: null,
+  };
+}
+
 test("MFA page requires an authenticated administrator before continuing", async () => {
   const calls = [];
   const result = await establishAdminMfaPage({
@@ -95,15 +125,19 @@ test("identity cleanup does not redirect after its effect becomes stale", async 
   ]);
 });
 
-test("existing unverified factor is reused rather than creating duplicate factors", async () => {
+test("pending ERS TOTP in all is reused when the verified-only TOTP collection is empty", async () => {
   let enrollCount = 0;
   let challengedFactor;
   const result = await createTotpEnrollmentChallenge({
-    listFactors: async () => ({
-      data: {
-        totp: [{ id: "pending-factor", status: "unverified" }],
-      },
-    }),
+    listFactors: async () =>
+      factorList(
+        factor(
+          "pending-factor",
+          "totp",
+          "unverified",
+          "ERS Administrator",
+        ),
+      ),
     enroll: async () => {
       enrollCount += 1;
       return { data: { id: "duplicate-factor", totp: {} } };
@@ -121,10 +155,451 @@ test("existing unverified factor is reused rather than creating duplicate factor
   assert.equal(challengedFactor, "pending-factor");
 });
 
+test("first-time enrollment proceeds when no factors exist", async () => {
+  let enrollCount = 0;
+  const result = await createTotpEnrollmentChallenge({
+    listFactors: async () => factorList(),
+    enroll: async () => {
+      enrollCount += 1;
+      return {
+        data: {
+          id: "new-factor",
+          totp: { qr_code: "qr", secret: "secret" },
+        },
+      };
+    },
+    challenge: async () => ({ data: { id: "challenge" } }),
+  });
+
+  assert.equal(result.kind, "ready");
+  assert.equal(result.factorId, "new-factor");
+  assert.equal(enrollCount, 1);
+});
+
+test("empty or whitespace-only enrollment QR codes and secrets block challenges", async (t) => {
+  for (const [name, totp] of [
+    ["empty QR code", { qr_code: "", secret: "secret" }],
+    ["whitespace QR code", { qr_code: " \n\t", secret: "secret" }],
+    ["empty secret", { qr_code: "qr", secret: "" }],
+    ["whitespace secret", { qr_code: "qr", secret: " \n\t" }],
+  ]) {
+    await t.test(name, async () => {
+      let challengeCount = 0;
+      await assert.rejects(
+        createTotpEnrollmentChallenge({
+          listFactors: async () => factorList(),
+          enroll: async () => ({ data: { id: "new-factor", totp } }),
+          challenge: async () => {
+            challengeCount += 1;
+            return { data: { id: "challenge" } };
+          },
+        }),
+        /Invalid MFA enrollment response/,
+      );
+      assert.equal(challengeCount, 0);
+    });
+  }
+});
+
+test("verified TOTP takes precedence over an eligible pending ERS factor", async () => {
+  let enrollCount = 0;
+  const result = await createTotpEnrollmentChallenge({
+    listFactors: async () =>
+      factorList(
+        factor("pending", "totp", "unverified", "ERS Administrator"),
+        factor("verified", "totp", "verified", "Existing authenticator"),
+      ),
+    enroll: async () => {
+      enrollCount += 1;
+      return { data: null };
+    },
+    challenge: async () => assert.fail("verified factor must not be challenged here"),
+  });
+
+  assert.deepEqual(result, {
+    kind: "verified",
+    factor: factor("verified", "totp", "verified", "Existing authenticator"),
+  });
+  assert.equal(enrollCount, 0);
+});
+
+test("unrelated factors are preserved and do not replace the intended ERS factor", async () => {
+  const unrelated = [
+    factor("phone", "phone", "verified", "Work phone"),
+    factor("webauthn", "webauthn", "verified", "Security key"),
+    factor("other-totp", "totp", "unverified", "Personal authenticator"),
+  ];
+  let enrollCount = 0;
+  let challengeCount = 0;
+  const result = await createTotpEnrollmentChallenge({
+    listFactors: async () => factorList(...unrelated),
+    enroll: async () => {
+      enrollCount += 1;
+      return {
+        data: {
+          id: "ers-factor",
+          totp: { qr_code: "qr", secret: "secret" },
+        },
+      };
+    },
+    challenge: async () => {
+      challengeCount += 1;
+      return { data: { id: "new-challenge" } };
+    },
+  });
+
+  assert.equal(result.factorId, "ers-factor");
+  assert.equal(enrollCount, 1);
+  assert.equal(challengeCount, 1);
+  assert.deepEqual(unrelated.map(({ id }) => id), [
+    "phone",
+    "webauthn",
+    "other-totp",
+  ]);
+});
+
+test("ambiguous pending ERS factors fail safely without enrollment", async () => {
+  let enrollCount = 0;
+  await assert.rejects(
+    createTotpEnrollmentChallenge({
+      listFactors: async () =>
+        factorList(
+          factor("pending-1", "totp", "unverified", "ERS Administrator"),
+          factor("pending-2", "totp", "unverified", "ERS Administrator"),
+        ),
+      enroll: async () => {
+        enrollCount += 1;
+        return { data: null };
+      },
+      challenge: async () => assert.fail("ambiguous factors must not be challenged"),
+    }),
+    /PENDING_FACTOR_AMBIGUOUS/,
+  );
+  assert.equal(enrollCount, 0);
+});
+
+test("factor-listing errors and invalid responses prevent enrollment", async (t) => {
+  for (const [name, listFactors] of [
+    ["request failure", async () => ({ data: null, error: new Error("offline") })],
+    ["invalid response", async () => ({ data: { totp: [] }, error: null })],
+  ]) {
+    await t.test(name, async () => {
+      let enrollCount = 0;
+      await assert.rejects(
+        createTotpEnrollmentChallenge({
+          listFactors,
+          enroll: async () => {
+            enrollCount += 1;
+            return { data: null };
+          },
+          challenge: async () => assert.fail("must not challenge"),
+        }),
+      );
+      assert.equal(enrollCount, 0);
+    });
+  }
+});
+
+test("inconsistent verified factor collections prevent duplicate enrollment", async (t) => {
+  const verified = factor(
+    "verified",
+    "totp",
+    "verified",
+    "ERS Administrator",
+  );
+  const factorOnlyInVerifiedCollection = factorList();
+  factorOnlyInVerifiedCollection.data.totp = [verified];
+  const factorMissingFromVerifiedCollection = factorList(verified);
+  factorMissingFromVerifiedCollection.data.totp = [];
+
+  for (const [name, response] of [
+    ["verified TOTP only in a type-specific collection", factorOnlyInVerifiedCollection],
+    ["verified TOTP only in all", factorMissingFromVerifiedCollection],
+  ]) {
+    await t.test(name, async () => {
+      let enrollCount = 0;
+      await assert.rejects(
+        createTotpEnrollmentChallenge({
+          listFactors: async () => response,
+          enroll: async () => {
+            enrollCount += 1;
+            return { data: null };
+          },
+          challenge: async () => assert.fail("inconsistent response must not challenge"),
+        }),
+        /Invalid MFA factor list response/,
+      );
+      assert.equal(enrollCount, 0);
+    });
+  }
+});
+
+test("friendly-name conflict re-lists once and recovers a pending ERS factor", async () => {
+  let listCount = 0;
+  let enrollCount = 0;
+  const result = await createTotpEnrollmentChallenge({
+    listFactors: async () => {
+      listCount += 1;
+      return listCount === 1
+        ? factorList()
+        : factorList(
+            factor("rediscovered", "totp", "unverified", "ERS Administrator"),
+          );
+    },
+    enroll: async () => {
+      enrollCount += 1;
+      return {
+        data: null,
+        error: Object.assign(new Error("name conflict"), {
+          code: "mfa_factor_name_conflict",
+        }),
+      };
+    },
+    challenge: async (factorId) => {
+      assert.equal(factorId, "rediscovered");
+      return { data: { id: "fresh-challenge" } };
+    },
+  });
+
+  assert.equal(result.kind, "ready");
+  assert.equal(result.factorId, "rediscovered");
+  assert.equal(result.resumed, true);
+  assert.equal(listCount, 2);
+  assert.equal(enrollCount, 1);
+});
+
+test("thrown friendly-name conflict re-lists once and recovers a pending ERS factor", async () => {
+  let listCount = 0;
+  let enrollCount = 0;
+  const result = await createTotpEnrollmentChallenge({
+    listFactors: async () => {
+      listCount += 1;
+      return listCount === 1
+        ? factorList()
+        : factorList(
+            factor("rediscovered", "totp", "unverified", "ERS Administrator"),
+          );
+    },
+    enroll: async () => {
+      enrollCount += 1;
+      throw Object.assign(new Error("name conflict"), {
+        code: "mfa_factor_name_conflict",
+      });
+    },
+    challenge: async () => ({ data: { id: "fresh-challenge" } }),
+  });
+
+  assert.equal(result.kind, "ready");
+  assert.equal(result.factorId, "rediscovered");
+  assert.equal(listCount, 2);
+  assert.equal(enrollCount, 1);
+});
+
+test("friendly-name conflict re-lists and gives verified TOTP precedence", async () => {
+  let listCount = 0;
+  const result = await createTotpEnrollmentChallenge({
+    listFactors: async () => {
+      listCount += 1;
+      return listCount === 1
+        ? factorList()
+        : factorList(factor("verified", "totp", "verified", "ERS Administrator"));
+    },
+    enroll: async () => ({
+      data: null,
+      error: Object.assign(new Error("name conflict"), {
+        code: "mfa_factor_name_conflict",
+      }),
+    }),
+    challenge: async () =>
+      assert.fail("verified factor routes through established challenge page"),
+  });
+
+  assert.equal(result.kind, "verified");
+  assert.equal(result.factor.id, "verified");
+  assert.equal(listCount, 2);
+});
+
+test("unresolved friendly-name conflict terminates after one enrollment attempt", async () => {
+  let listCount = 0;
+  let enrollCount = 0;
+  await assert.rejects(
+    createTotpEnrollmentChallenge({
+      listFactors: async () => {
+        listCount += 1;
+        return factorList();
+      },
+      enroll: async () => {
+        enrollCount += 1;
+        return {
+          data: null,
+          error: Object.assign(new Error("name conflict"), {
+            code: "mfa_factor_name_conflict",
+          }),
+        };
+      },
+      challenge: async () => assert.fail("no factor was rediscovered"),
+    }),
+    /CONFLICT_UNRESOLVED/,
+  );
+  assert.equal(listCount, 2);
+  assert.equal(enrollCount, 1);
+});
+
+test("failed conflict re-list reports recovery unavailable without retrying enrollment", async () => {
+  let listCount = 0;
+  let enrollCount = 0;
+  await assert.rejects(
+    createTotpEnrollmentChallenge({
+      listFactors: async () => {
+        listCount += 1;
+        if (listCount === 2) throw new Error("temporary list failure");
+        return factorList();
+      },
+      enroll: async () => {
+        enrollCount += 1;
+        return {
+          data: null,
+          error: Object.assign(new Error("name conflict"), {
+            code: "mfa_factor_name_conflict",
+          }),
+        };
+      },
+      challenge: async () => assert.fail("failed re-list cannot challenge"),
+    }),
+    /CONFLICT_UNRESOLVED/,
+  );
+  assert.equal(listCount, 2);
+  assert.equal(enrollCount, 1);
+});
+
+test("expired session during conflict recovery remains an expired-session error", async () => {
+  let listCount = 0;
+  let enrollCount = 0;
+  const expired = Object.assign(new Error("expired"), { status: 401 });
+  await assert.rejects(
+    createTotpEnrollmentChallenge({
+      listFactors: async () => {
+        listCount += 1;
+        if (listCount === 2) return { data: null, error: expired };
+        return factorList();
+      },
+      enroll: async () => {
+        enrollCount += 1;
+        return {
+          data: null,
+          error: Object.assign(new Error("name conflict"), {
+            code: "mfa_factor_name_conflict",
+          }),
+        };
+      },
+      challenge: async () => assert.fail("expired session cannot challenge"),
+    }),
+    (error) => error === expired,
+  );
+  assert.equal(listCount, 2);
+  assert.equal(enrollCount, 1);
+});
+
+test("ambiguous pending factors after conflict fail without another enrollment", async () => {
+  let listCount = 0;
+  let enrollCount = 0;
+  await assert.rejects(
+    createTotpEnrollmentChallenge({
+      listFactors: async () => {
+        listCount += 1;
+        return listCount === 1
+          ? factorList()
+          : factorList(
+              factor("pending-1", "totp", "unverified", "ERS Administrator"),
+              factor("pending-2", "totp", "unverified", "ERS Administrator"),
+            );
+      },
+      enroll: async () => {
+        enrollCount += 1;
+        return {
+          data: null,
+          error: Object.assign(new Error("name conflict"), {
+            code: "mfa_factor_name_conflict",
+          }),
+        };
+      },
+      challenge: async () => assert.fail("ambiguous factors cannot be challenged"),
+    }),
+    /PENDING_FACTOR_AMBIGUOUS/,
+  );
+  assert.equal(listCount, 2);
+  assert.equal(enrollCount, 1);
+});
+
+test("non-conflict enrollment error propagates without re-list or retry", async () => {
+  let listCount = 0;
+  let enrollCount = 0;
+  const enrollmentError = new Error("enrollment unavailable");
+  await assert.rejects(
+    createTotpEnrollmentChallenge({
+      listFactors: async () => {
+        listCount += 1;
+        return factorList();
+      },
+      enroll: async () => {
+        enrollCount += 1;
+        return { data: null, error: enrollmentError };
+      },
+      challenge: async () => assert.fail("enrollment failed"),
+    }),
+    (error) => error === enrollmentError,
+  );
+  assert.equal(listCount, 1);
+  assert.equal(enrollCount, 1);
+});
+
+test("pending-factor challenge failure remains recoverable by retry", async () => {
+  const result = await createTotpEnrollmentChallenge({
+    listFactors: async () =>
+      factorList(
+        factor("pending", "totp", "unverified", "ERS Administrator"),
+      ),
+    enroll: async () => assert.fail("pending factor must be reused"),
+    challenge: async () => ({
+      error: new Error("temporary network failure"),
+    }),
+  });
+
+  assert.deepEqual(result, {
+    kind: "challenge-failed",
+    factorId: "pending",
+    qrCode: null,
+    secret: null,
+    resumed: true,
+  });
+  const challengeId = await retryTotpChallenge(async () => ({
+    data: { id: "retry-challenge" },
+  }), result.factorId);
+  assert.equal(challengeId, "retry-challenge");
+});
+
+test("expired factor-list session is propagated without enrollment", async () => {
+  let enrollCount = 0;
+  await assert.rejects(
+    createTotpEnrollmentChallenge({
+      listFactors: async () => {
+        throw Object.assign(new Error("expired"), { status: 401 });
+      },
+      enroll: async () => {
+        enrollCount += 1;
+        return { data: null };
+      },
+      challenge: async () => assert.fail("must not challenge"),
+    }),
+    (error) => error.status === 401,
+  );
+  assert.equal(enrollCount, 0);
+});
+
 test("challenge creation failure keeps fresh factor data available for retry", async () => {
   let enrollCount = 0;
   const result = await createTotpEnrollmentChallenge({
-    listFactors: async () => ({ data: { totp: [] } }),
+    listFactors: async () => factorList(),
     enroll: async () => {
       enrollCount += 1;
       return {
@@ -156,9 +631,8 @@ test("challenge creation failure keeps fresh factor data available for retry", a
 test("verified factor challenge is single-path and missing verified factor routes to enrollment", async () => {
   let challengeCount = 0;
   const result = await createVerifiedTotpChallenge({
-    listFactors: async () => ({
-      data: { totp: [{ id: "verified", status: "verified" }] },
-    }),
+    listFactors: async () =>
+      factorList(factor("verified", "totp", "verified")),
     challenge: async (factorId) => {
       challengeCount += 1;
       assert.equal(factorId, "verified");
@@ -173,9 +647,8 @@ test("verified factor challenge is single-path and missing verified factor route
   assert.equal(challengeCount, 1);
 
   const missing = await createVerifiedTotpChallenge({
-    listFactors: async () => ({
-      data: { totp: [{ id: "pending", status: "unverified" }] },
-    }),
+    listFactors: async () =>
+      factorList(factor("pending", "totp", "unverified")),
     challenge: async () => assert.fail("must not challenge pending factor"),
   });
   assert.deepEqual(missing, { kind: "enroll" });
@@ -383,10 +856,7 @@ test("successful enrollment followed by assurance failure recovers to verified-f
     },
     listFactors: async () => {
       calls.push("list-factors");
-      return {
-        data: { totp: [{ id: "factor-1", status: "verified" }] },
-        error: null,
-      };
+      return factorList(factor("factor-1", "totp", "verified"));
     },
     navigate: () => calls.push("dashboard"),
   });
@@ -416,17 +886,15 @@ test("verified enrollment recovery does not repeat verification or reuse a chall
     getSession: async () => null,
     setAuthToken: () => {},
     getAssurance: async () => assert.fail("no session for assurance"),
-    listFactors: async () => ({
-      data: { totp: [{ id: "factor-1", status: "verified" }] },
-    }),
+    listFactors: async () =>
+      factorList(factor("factor-1", "totp", "verified")),
     navigate: () => assert.fail("must route to verified-factor recovery"),
   });
 
   if (result.kind === "recovery-required") {
     const challenge = await createVerifiedTotpChallenge({
-      listFactors: async () => ({
-        data: { totp: [{ id: "factor-1", status: "verified" }] },
-      }),
+      listFactors: async () =>
+        factorList(factor("factor-1", "totp", "verified")),
       challenge: async (factorId) => {
         challengeCount += 1;
         assert.equal(factorId, "factor-1");
@@ -455,9 +923,8 @@ test("enrollment recovery cannot navigate without AAL2", async () => {
       data: { currentLevel: "aal1" },
       error: null,
     }),
-    listFactors: async () => ({
-      data: { totp: [{ id: "factor-1", status: "verified" }] },
-    }),
+    listFactors: async () =>
+      factorList(factor("factor-1", "totp", "verified")),
     navigate: () => calls.push(["dashboard"]),
   });
 
