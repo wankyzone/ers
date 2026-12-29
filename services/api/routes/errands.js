@@ -349,55 +349,19 @@ router.post('/:id/confirm', async (req, res) => {
 
 
 /* ================= WITHDRAW ================= */
-router.post('/paystack/withdraw', async (req, res) => {
-  const user_id = req.headers['x-runner-id'];
-  const { amount, recipient_code } = req.body;
+const withdrawalsUnavailable = (_req, res) =>
+  res.status(503).json({
+    success: false,
+    message: 'Withdrawals are temporarily unavailable.',
+  });
 
-  const { data: wallet } = await supabase
-    .from('wallets')
-    .select('*')
-    .eq('user_id', user_id)
-    .single();
+const recipientCreationUnavailable = (_req, res) =>
+  res.status(503).json({
+    success: false,
+    message: 'Recipient creation is temporarily unavailable.',
+  });
 
-  if (wallet.available_balance < amount) {
-    return res.status(400).json({ error: 'Insufficient balance' });
-  }
-
-  try {
-    const response = await axios.post(
-      'https://api.paystack.co/transfer',
-      {
-        source: 'balance',
-        amount: amount * 100,
-        recipient: recipient_code
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`
-        }
-      }
-    );
-
-    await supabase
-  .from('wallets')
-  .update({
-    available_balance: wallet.available_balance - amount
-  })
-  .eq('user_id', user_id);
-
-    await supabase.from('transactions').insert([{
-      user_id,
-      amount,
-      type: 'withdraw',
-      status: 'pending',
-      reference: response.data.data.reference
-    }]);
-
-    res.json(response.data);
-  } catch (err) {
-    res.status(500).json({ error: 'Withdraw failed' });
-  }
-});
+router.post('/paystack/withdraw', withdrawalsUnavailable);
 
 
 /* ================= GET ALL ERRANDS ================= */
@@ -533,31 +497,7 @@ router.get('/paystack/verify/:reference', async (req, res) => {
   }
 });
 
-router.post('/paystack/create-recipient', async (req, res) => {
-  const { account_number, bank_code, name } = req.body;
-
-  try {
-    const response = await axios.post(
-      'https://api.paystack.co/transferrecipient',
-      {
-        type: 'nuban',
-        name,
-        account_number,
-        bank_code,
-        currency: 'NGN'
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`
-        }
-      }
-    );
-
-    res.json(response.data);
-  } catch (err) {
-    res.status(500).json({ error: 'Recipient failed' });
-  }
-});
+router.post('/paystack/create-recipient', recipientCreationUnavailable);
 
 router.get('/transactions/:userId', async (req, res) => {
   const { userId } = req.params;
@@ -642,131 +582,7 @@ router.get('/wallet', async (req, res) => {
   }
 });
 
-router.post('/withdraw', async (req, res) => {
-  const userId = req.headers['x-user-id'];
-  const { amount, pin } = req.body;
-
-  const user = await db.user.find(userId);
-
-  // ─── 1. COOLDOWN CHECK ─────────────────────────
-  if (user.cooldown_until && new Date() < user.cooldown_until) {
-    return res.status(403).json({
-      message: 'Account temporarily locked. Try again later.',
-    });
-  }
-
-  // ─── 2. PIN VALIDATION ─────────────────────────
-  const validPin = compareHash(pin, user.pin_hash);
-
-  if (!validPin) {
-    const attempts = user.pin_attempts + 1;
-
-    // lock user
-    if (attempts >= LIMITS.MAX_ATTEMPTS) {
-      await db.user.update(userId, {
-        pin_attempts: 0,
-        cooldown_until: new Date(Date.now() + LIMITS.COOLDOWN_MINUTES * 60000),
-      });
-
-      return res.status(403).json({
-        message: 'Too many attempts. Account locked for 15 minutes.',
-      });
-    }
-
-    await db.user.update(userId, {
-      pin_attempts: attempts,
-    });
-
-    return res.status(401).json({ message: 'Invalid PIN' });
-  }
-
-  // reset attempts
-  await db.user.update(userId, {
-    pin_attempts: 0,
-    cooldown_until: null,
-  });
-
-  // ─── 3. KYC CHECK ─────────────────────────────
-  if (!user.kyc_verified) {
-    return res.status(403).json({ message: 'Complete KYC first' });
-  }
-
-  // ─── 4. LIMIT CHECK ───────────────────────────
-  if (amount > LIMITS.MAX_PER_TRANSACTION) {
-    return res.status(400).json({
-      message: 'Exceeds per transaction limit',
-    });
-  }
-
-  if (user.daily_withdrawn + amount > LIMITS.DAILY_LIMIT) {
-    return res.status(400).json({
-      message: 'Daily withdrawal limit exceeded',
-    });
-  }
-
-  // ─── 5. FRAUD DETECTION ───────────────────────
-  const lastWithdraw = user.last_withdraw_at;
-
-  if (lastWithdraw && Date.now() - new Date(lastWithdraw).getTime() < 10000) {
-    return res.status(429).json({
-      message: 'Too many rapid withdrawals',
-    });
-  }
-
-  // ─── 6. DEFAULT BANK ─────────────────────────
-  const bank = await db.banks.findDefault(userId);
-
-  if (!bank) {
-    return res.status(400).json({ message: 'No default bank account' });
-  }
-
-  // ─── 7. BALANCE CHECK ─────────────────────────
-  if (user.balance < amount) {
-    return res.status(400).json({ message: 'Insufficient balance' });
-  }
-
-  // ─── 8. PROCESS TRANSFER ─────────────────────
-  const transfer = await paystack.transfer({
-    amount,
-    recipient: bank.recipient_code,
-  });
-
-  // ─── 9. UPDATE USER STATE ────────────────────
-  await db.user.update(userId, {
-    balance: user.balance - amount,
-    daily_withdrawn: user.daily_withdrawn + amount,
-    last_withdraw_at: new Date(),
-  });
-
-  // ─── 10. LOG TRANSACTION ─────────────────────
-  await db.transactions.insert({
-    user_id: userId,
-    type: 'withdrawal',
-    amount,
-    status: 'pending',
-  });
-
-  const deviceId = req.headers['x-device-id'];
-
-const device = await db.devices.find(userId, deviceId);
-
-let requireOTP = false;
-
-// 🚨 New device
-if (!device) {
-  requireOTP = true;
-}
-
-// 🚨 Large amount
-if (amount > 50000) {
-  requireOTP = true;
-}
-
-  return res.json({
-    success: true,
-    message: 'Withdrawal processing',
-  });
-});
+router.post('/withdraw', withdrawalsUnavailable);
 
 router.post('/verify-otp', async (req, res) => {
   const userId = req.headers['x-user-id'];
